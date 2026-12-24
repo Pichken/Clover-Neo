@@ -2,6 +2,7 @@ package io.github.pichken.detelina.ui
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -19,9 +20,11 @@ import io.github.pichken.detelina.core.ThreadRef
 import io.github.pichken.detelina.core.Watched
 import io.github.pichken.detelina.core.buildItems
 import io.github.pichken.detelina.core.galleryPosts
+import io.github.pichken.detelina.core.withRead
 import io.github.pichken.detelina.data.NotFoundException
 import io.github.pichken.detelina.data.readable
 import io.github.pichken.detelina.data.refreshWatched
+import io.github.pichken.detelina.data.threadKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
@@ -31,6 +34,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+
+enum class CatalogLook(val label: String) { GRID("Mreža"), LIST("Lista"), WALL("Zid slika") }
 
 enum class Tab { BOARDS, WATCHED, FILTERS, SETTINGS }
 
@@ -98,7 +103,7 @@ abstract class PostsScreen(protected val app: DetelinaApp, scope: CoroutineScope
 
 class CatalogScreen(app: DetelinaApp, scope: CoroutineScope, val board: String) : PostsScreen(app, scope, false) {
     override val key = "catalog/$board"
-    val grid = LazyGridState()
+    val grid = LazyStaggeredGridState()
     var query by mutableStateOf<String?>(null)
 
     init {
@@ -118,7 +123,15 @@ class ThreadScreen(
 ) : PostsScreen(app, scope, true) {
     override val key = "thread/$board/$no"
     val list = LazyListState()
-    var scrollTo by mutableStateOf(postNo)
+    private val readKey = threadKey(board, no)
+
+    /** The line for new posts is drawn after this post. */
+    var newAfter by mutableStateOf(app.store.read.value[readKey])
+        private set
+
+    // Without a post to open it continues where the user stopped reading
+    var scrollTo by mutableStateOf(postNo ?: newAfter)
+    private var newest = 0L
 
     /** Posts opened by tapping quotes and replies, the last one is shown. */
     val popups = mutableStateListOf<List<Long>>()
@@ -146,9 +159,18 @@ class ThreadScreen(
 
     override suspend fun fetch() = app.api.thread(board, no)
 
-    override fun loaded(posts: List<Post>) = app.store.updateWatched(board, no) {
-        it.updated(posts).let { updated -> if (app.foreground.value) updated.seen(posts) else updated }
+    override fun loaded(posts: List<Post>) {
+        app.store.updateWatched(board, no) {
+            it.updated(posts).let { updated -> if (app.foreground.value) updated.seen(posts) else updated }
+        }
+        // Posts that arrive while everything was already there get a line above them
+        val last = posts.maxOf { it.no }
+        if (newest in 1 until last && newAfter.let { it == null || it >= newest }) newAfter = newest
+        newest = maxOf(newest, last)
     }
+
+    /** Remembers the last post that was on the screen. */
+    fun reached(postNo: Long) = app.store.read.update { it.withRead(readKey, postNo, 500) }
 
     fun toggleWatched() {
         val op = posts.firstOrNull() ?: return

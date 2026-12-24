@@ -68,6 +68,15 @@ object Saved {
         )
     }
 
+    /** For simple keys and values, without "=" and ",". The order is kept. */
+    fun mapToText(map: Map<String, String>): String = map.entries.joinToString(",") { "${it.key}=${it.value}" }
+
+    fun mapFromText(text: String): Map<String, String> =
+        text.split(',').mapNotNull { entry ->
+            val parts = entry.split('=')
+            if (parts.size == 2 && parts.none { it.isEmpty() }) parts[0] to parts[1] else null
+        }.toMap()
+
     private fun <T> read(json: String, entry: (JSONObject) -> T): List<T> {
         val array = try {
             JSONArray(json)

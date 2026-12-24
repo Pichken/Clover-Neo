@@ -102,4 +102,23 @@ class CoreTest {
         assertEquals(emptyList<Filter>(), Saved.filtersFromJson("pokvareno"))
         assertEquals(1, Saved.filtersFromJson("""[{"pattern":"a","action":"NEMA"},{"pattern":"b","action":"HIDE"}]""").size)
     }
+
+    @Test fun savedMaps() {
+        val map = mapOf("wsg" to "WALL", "g" to "LIST")
+        assertEquals(map, Saved.mapFromText(Saved.mapToText(map)))
+        assertEquals(listOf("wsg", "g"), Saved.mapFromText(Saved.mapToText(map)).keys.toList())
+        assertEquals(emptyMap<String, String>(), Saved.mapFromText(""))
+        assertEquals(mapOf("a" to "1"), Saved.mapFromText("a=1,=2,c,d=,e=f=g"))
+    }
+
+    @Test fun reading() {
+        assertEquals(mapOf("a" to 1L, "b" to 5L), mapOf("b" to 3L, "a" to 1L).withRead("b", 5, 3))
+        assertEquals(mapOf("b" to 3L, "c" to 9L), mapOf("a" to 1L, "b" to 3L).withRead("c", 9, 2))
+        // Scrolling back up doesn't make posts unread
+        assertEquals(mapOf("a" to 7L), mapOf("a" to 7L).withRead("a", 2, 3))
+        assertEquals(2, firstUnread(listOf(1, 2, 3, 4), 2))
+        assertEquals(-1, firstUnread(listOf(1, 2), 2))
+        assertEquals(-1, firstUnread(listOf(1, 2), null))
+        assertEquals(-1, firstUnread(listOf(3, 4), 2))
+    }
 }

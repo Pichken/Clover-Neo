@@ -6,10 +6,13 @@ import io.github.pichken.detelina.core.Filter
 import io.github.pichken.detelina.core.Saved
 import io.github.pichken.detelina.core.Sort
 import io.github.pichken.detelina.core.Watched
+import io.github.pichken.detelina.ui.CatalogLook
 import io.github.pichken.detelina.ui.Look
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+fun threadKey(board: String, no: Long) = "$board/$no"
 
 /** All settings and saved data. Everything is a flow, so the screens always show the current state. */
 class Store(context: Context) {
@@ -39,6 +42,21 @@ class Store(context: Context) {
     )
     val look = Value<Look>("look", { name -> Look.entries.find { it.name == name } ?: Look.MATERIAL }, { it.name }, Look.MATERIAL)
     val sort = Value<Sort>("sort", { name -> Sort.entries.find { it.name == name } ?: Sort.BUMP }, { it.name }, Sort.BUMP)
+    /** The view of each board, the grid if it is not in here. */
+    val views = Value<Map<String, CatalogLook>>(
+        "views",
+        { text ->
+            Saved.mapFromText(text).mapNotNull { (board, name) -> CatalogLook.entries.find { it.name == name }?.let { board to it } }.toMap()
+        },
+        { map -> Saved.mapToText(map.mapValues { it.value.name }) }, emptyMap()
+    )
+
+    /** The last post that was read of each thread, see [threadKey]. */
+    val read = Value<Map<String, Long>>(
+        "read",
+        { text -> Saved.mapFromText(text).mapNotNull { (key, no) -> no.toLongOrNull()?.let { key to it } }.toMap() },
+        { map -> Saved.mapToText(map.mapValues { it.value.toString() }) }, emptyMap()
+    )
     val nsfw = flag("nsfw", false)
     val muted = flag("muted", true)
     val effects = flag("effects", true)

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +55,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +74,9 @@ import io.github.pichken.detelina.R
 import io.github.pichken.detelina.core.Item
 import io.github.pichken.detelina.core.Link
 import io.github.pichken.detelina.core.ThreadRef
+import io.github.pichken.detelina.core.firstUnread
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 @Composable
@@ -89,6 +95,14 @@ fun ThreadView(model: MainModel, screen: ThreadScreen) {
         if (index >= 0) {
             screen.list.scrollToItem(index)
             screen.scrollTo = null
+        }
+    }
+
+    // Not for every pixel, only when the scrolling stops for a moment
+    LaunchedEffect(screen) {
+        snapshotFlow { screen.list.layoutInfo.visibleItemsInfo.lastOrNull()?.key as? Long }.collectLatest { no ->
+            delay(700)
+            if (no != null) screen.reached(no)
         }
     }
 
@@ -175,12 +189,19 @@ fun ThreadView(model: MainModel, screen: ThreadScreen) {
                 if (error != null && screen.posts.isEmpty()) {
                     Message(error, action = "Probaj ponovo") { screen.load() }
                 } else {
+                    val numbers = remember(screen.items) { screen.items.map { it.post.no } }
+                    val unread = firstUnread(numbers, screen.newAfter)
                     LazyColumn(
                         Modifier.fillMaxSize(), screen.list,
                         contentPadding = PaddingValues(10.dp, 4.dp, 10.dp, 80.dp + padding.calculateBottomPadding()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(screen.items, key = { it.post.no }) { item -> PostCard(model, screen, item, ::openLink) }
+                        itemsIndexed(screen.items, key = { _, item -> item.post.no }) { index, item ->
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (index == unread) NewPostsLine(numbers.size - unread)
+                                PostCard(model, screen, item, ::openLink)
+                            }
+                        }
                     }
                 }
             }
@@ -190,6 +211,19 @@ fun ThreadView(model: MainModel, screen: ThreadScreen) {
             BackHandler { screen.popups.removeAt(screen.popups.lastIndex) }
             Popup(model, screen, numbers, ::openLink)
         }
+    }
+}
+
+@Composable
+private fun NewPostsLine(count: Int) {
+    val color = MaterialTheme.colorScheme.primary
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), Arrangement.spacedBy(10.dp),
+        Alignment.CenterVertically
+    ) {
+        HorizontalDivider(Modifier.weight(1f), color = color)
+        Text("Novi postovi: $count", color = color, style = MaterialTheme.typography.labelMedium)
+        HorizontalDivider(Modifier.weight(1f), color = color)
     }
 }
 

@@ -4,6 +4,7 @@ package io.github.pichken.detelina.ui
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,10 +55,12 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
@@ -151,8 +155,36 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, posts: List<Post>, s
     LaunchedEffect(pager.settledPage) { screen.thread.scrollTo = posts[pager.settledPage].no }
     FullScreen()
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), key = { posts[it].no }, pageSpacing = 16.dp, beyondViewportPageCount = 1) { page ->
+    val scope = rememberCoroutineScope()
+    fun close() {
+        if (screen.fromGrid) screen.openNo = null else model.back()
+    }
+    // Swiping down moves the page along and closes it. A zoomed image keeps the swipe for itself.
+    var pulled by remember { mutableFloatStateOf(0f) }
+    val swipeDown = Modifier.pointerInput(Unit) {
+        val far = 110.dp.toPx()
+        val release = { scope.launch { animate(pulled, 0f) { value, _ -> pulled = value } } }
+        detectVerticalDragGestures(
+            onDragEnd = { if (pulled > far) close() else release() },
+            onDragCancel = { release() },
+        ) { change, amount ->
+            pulled = (pulled + amount).coerceAtLeast(0f)
+            if (pulled > 0f) change.consume()
+        }
+    }
+    val moved = Modifier.graphicsLayer {
+        translationY = pulled
+        val shrink = 1f - (pulled / size.height).coerceIn(0f, 1f) * 0.35f
+        scaleX = shrink
+        scaleY = shrink
+    }
+
+    Box(
+        Modifier.fillMaxSize()
+            .drawBehind { drawRect(Color.Black, alpha = 1f - (pulled / size.height * 1.6f).coerceIn(0f, 0.85f)) }
+            .then(swipeDown)
+    ) {
+        HorizontalPager(pager, Modifier.fillMaxSize().then(moved), key = { posts[it].no }, pageSpacing = 16.dp, beyondViewportPageCount = 1) { page ->
             val item = posts[page].media
             if (item != null) {
                 if (item.isVideo) {
@@ -163,12 +195,12 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, posts: List<Post>, s
             }
         }
 
-        if (bars) {
+        if (bars && pulled == 0f) {
             Row(
                 Modifier.fillMaxWidth().background(Color(0x99000000)).displayCutoutPadding().padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton({ if (screen.fromGrid) screen.openNo = null else model.back() }) {
+                IconButton({ close() }) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "Nazad", tint = Color.White)
                 }
                 Column(Modifier.weight(1f)) {

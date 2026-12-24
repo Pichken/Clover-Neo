@@ -37,6 +37,9 @@ else
     type_into class 'EditText$' po
     shot search
     tap text '^/po/' && shot catalog 7
+    tap content-desc '^Prikaz i redosled$' && shot view-menu
+    tap text '^Lista$' && shot catalog-list 4
+    tap content-desc '^Prikaz i redosled$' && tap text '^Zid slika$' && shot catalog-wall 4
 
     THREAD=$(first_thread po)
     open_url "https://boards.4chan.org/po/thread/$THREAD"
@@ -48,12 +51,23 @@ else
     shot image 6
     adb shell input swipe $((WIDTH * 9 / 10)) $((HEIGHT / 2)) $((WIDTH / 10)) $((HEIGHT / 2)) 200
     shot image-next 5
-    back; back; back
+    adb shell input swipe $((WIDTH / 2)) $((HEIGHT / 3)) $((WIDTH / 2)) $((HEIGHT * 4 / 5)) 300
+    shot swiped-down
+    if python3 "$HERE/ui.py" "$OUT/current.xml" text '^Galerija · ' > /dev/null; then
+        log "swiping down closes the image"
+    else
+        log "FAIL: swiping down does not close the image"
+    fi
+    back; back
 
     # The board for videos
     THREAD=$(first_thread wsg)
     open_url "https://boards.4chan.org/wsg/thread/$THREAD"
     shot video-thread 6
+    # Read a bit, it has to continue there after the restart
+    for _ in 1 2 3; do adb shell input swipe $((WIDTH / 2)) $((HEIGHT * 3 / 4)) $((WIDTH / 2)) $((HEIGHT / 4)) 200; done
+    shot video-thread-read 3
+    WATCHED=$THREAD
     tap content-desc '^Galerija$' && sleep 3
     adb shell input tap $((WIDTH / 6)) $((HEIGHT / 5))
     shot video 9
@@ -67,6 +81,9 @@ else
     adb shell am start -W -n "$ACTIVITY" > /dev/null
     sleep 4
     tap text 'Praćeno' last && shot watched-thread 5
+    open_url "https://boards.4chan.org/wsg/thread/$WATCHED"
+    shot continue-reading 6
+    back
 
     # A dot is in every file name, so only the picture of the first post may be left
     tap text 'Filteri' last
