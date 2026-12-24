@@ -1,0 +1,324 @@
+@file:OptIn(ExperimentalFoundationApi::class)
+
+package io.github.pichken.detelina.ui
+
+import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.request.ImageRequest
+import coil3.size.Precision
+import io.github.pichken.detelina.R
+import io.github.pichken.detelina.core.Media
+import io.github.pichken.detelina.core.Post
+import io.github.pichken.detelina.data.saveMedia
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+@Composable
+fun GalleryView(model: MainModel, screen: GalleryScreen) {
+    val open = screen.openNo
+    if (open == null) {
+        GalleryGrid(model, screen)
+        return
+    }
+
+    // Fixed while the viewer is open, so a refresh of the thread doesn't move the pages
+    val posts = remember { screen.thread.gallery }
+    if (posts.isEmpty()) {
+        LaunchedEffect(Unit) { model.back() }
+        return
+    }
+    if (screen.fromGrid) BackHandler { screen.openNo = null }
+    Viewer(model, screen, posts, posts.indexOfFirst { it.no == open }.coerceAtLeast(0))
+}
+
+@Composable
+private fun GalleryGrid(model: MainModel, screen: GalleryScreen) {
+    val posts = screen.thread.gallery
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ model.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Nazad") }
+            Text("Galerija · ${posts.size}", style = MaterialTheme.typography.titleMedium)
+        }
+        LazyVerticalGrid(
+            GridCells.Adaptive(110.dp), Modifier.fillMaxSize(), screen.grid,
+            contentPadding = PaddingValues(
+                8.dp, 4.dp, 8.dp, 8.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            ),
+            verticalArrangement = Arrangement.spacedBy(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(posts, key = { it.no }) { post ->
+                val media = post.media ?: return@items
+                Box(
+                    Modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable { screen.openNo = post.no }
+                ) {
+                    if (media.spoiler) {
+                        Text("Spojler", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.outline)
+                    } else {
+                        AsyncImage(media.thumbUrl, media.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }
+                    if (media.isVideo || media.isGif) TypeLabel(media.ext, Modifier.align(Alignment.TopEnd))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Viewer(model: MainModel, screen: GalleryScreen, posts: List<Post>, start: Int) {
+    val app = model.app
+    val context = LocalContext.current
+    val muted by app.store.muted.flow.collectAsState()
+    val pager = rememberPagerState(start) { posts.size }
+    var bars by remember { mutableStateOf(true) }
+    val current = posts[pager.currentPage.coerceIn(posts.indices)]
+    val media = current.media ?: return
+
+    // The thread below follows along
+    LaunchedEffect(pager.settledPage) { screen.thread.scrollTo = posts[pager.settledPage].no }
+    FullScreen()
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(pager, Modifier.fillMaxSize(), key = { posts[it].no }, pageSpacing = 16.dp, beyondViewportPageCount = 1) { page ->
+            val item = posts[page].media
+            if (item != null) {
+                if (item.isVideo) {
+                    VideoPage(app, item, page == pager.settledPage, muted, onBars = { bars = it })
+                } else {
+                    ImagePage(item, page == pager.settledPage) { bars = !bars }
+                }
+            }
+        }
+
+        if (bars) {
+            Row(
+                Modifier.fillMaxWidth().background(Color(0x99000000)).displayCutoutPadding().padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton({ if (screen.fromGrid) screen.openNo = null else model.back() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Nazad", tint = Color.White)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        media.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        "${pager.currentPage + 1}/${posts.size} · ${media.width}×${media.height} · ${formatBytes(media.bytes)}",
+                        color = Color(0xB3FFFFFF), style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                if (media.isVideo) {
+                    IconButton({ app.store.muted.set(!muted) }) {
+                        Icon(
+                            painterResource(if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_on),
+                            if (muted) "Uključi zvuk" else "Isključi zvuk", tint = Color.White
+                        )
+                    }
+                }
+                IconButton({ context.shareText(media.url) }) { Icon(Icons.Default.Share, "Podeli", tint = Color.White) }
+                IconButton({
+                    // Not the scope of the screen, saving continues after leaving it
+                    app.scope.launch {
+                        try {
+                            saveMedia(app, app.api.client, media)
+                            app.toast("Sačuvano")
+                        } catch (e: java.io.IOException) {
+                            app.toast("Nije sačuvano: ${e.message}")
+                        }
+                    }
+                }) { Icon(painterResource(R.drawable.ic_download), "Sačuvaj", tint = Color.White) }
+            }
+        }
+    }
+}
+
+/** Hides the bars of the phone, and always brings them back when leaving. */
+@Composable
+private fun FullScreen() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.context as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller?.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+}
+
+private const val MAX_ZOOM = 8f
+
+@Composable
+private fun ImagePage(media: Media, active: Boolean, onTap: () -> Unit) {
+    val context = LocalContext.current
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    var state by remember { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
+    var attempt by remember { mutableIntStateOf(0) }
+    // Load at the size of the screen first, and in full once it is zoomed
+    var full by remember { mutableStateOf(false) }
+
+    fun zoom(newScale: Float, around: Offset, pan: Offset) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val from = around - center
+        val target = newScale.coerceIn(1f, MAX_ZOOM)
+        val moved = from - (from - offset) * (target / scale) + pan
+        val maxX = size.width * (target - 1) / 2
+        val maxY = size.height * (target - 1) / 2
+        scale = target
+        offset = Offset(moved.x.coerceIn(-maxX, maxX), moved.y.coerceIn(-maxY, maxY))
+        if (target > 1.2f) full = true
+    }
+
+    LaunchedEffect(active) {
+        if (!active) {
+            scale = 1f
+            offset = Offset.Zero
+        }
+    }
+
+    Box(
+        Modifier.fillMaxSize().onSizeChanged { size = it }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { onTap() },
+                    onDoubleTap = { if (scale > 1f) zoom(1f, it, Offset.Zero) else zoom(3f, it, Offset.Zero) },
+                )
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val pinch = event.changes.count { it.pressed } > 1
+                        // A single finger on an image that isn't zoomed is for the pager
+                        if (pinch || scale > 1f) {
+                            val pan = event.calculatePan()
+                            val centroid = event.calculateCentroid(useCurrent = false)
+                            val before = offset
+                            if (centroid.isSpecified) zoom(scale * event.calculateZoom(), centroid, pan)
+                            // At the edge the pager gets the swipe
+                            val stuck = !pinch && abs(pan.x) > abs(pan.y) && offset.x == before.x
+                            if (!stuck) event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            },
+        Alignment.Center,
+    ) {
+        val request = remember(media.url, full, attempt) {
+            ImageRequest.Builder(context).data(media.url)
+                .memoryCacheKey(if (full) "full:${media.url}" else "screen:${media.url}")
+                .placeholderMemoryCacheKey(if (full) "screen:${media.url}" else media.thumbUrl)
+                .apply { if (full) size(4096, 4096).precision(Precision.INEXACT) }
+                .build()
+        }
+        AsyncImage(
+            request, media.name,
+            Modifier.fillMaxSize().graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = offset.x
+                translationY = offset.y
+            },
+            onState = { state = it },
+            contentScale = ContentScale.Fit,
+        )
+        when (state) {
+            is AsyncImagePainter.State.Loading -> CircularProgressIndicator(color = Color.White)
+            is AsyncImagePainter.State.Error -> Failed("Slika nije učitana") { attempt++ }
+            else -> Unit
+        }
+    }
+}
+
+@Composable
+fun Failed(text: String, extra: @Composable () -> Unit = {}, onRetry: () -> Unit) {
+    Column(
+        Modifier.navigationBarsPadding().clip(RoundedCornerShape(20.dp)).background(Color(0xCC000000)).padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(text, color = Color.White)
+        Button(onRetry) { Text("Probaj ponovo") }
+        extra()
+    }
+}
+
+@Composable
+fun OpenElsewhere(url: String) {
+    val context = LocalContext.current
+    OutlinedButton({ context.openVideo(url) }) { Text("Otvori u drugoj aplikaciji") }
+}

@@ -1,0 +1,298 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+
+package io.github.pichken.detelina.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import io.github.pichken.detelina.R
+import io.github.pichken.detelina.core.Item
+import io.github.pichken.detelina.core.Link
+import io.github.pichken.detelina.core.ThreadRef
+import kotlinx.coroutines.launch
+
+@Composable
+fun ThreadView(model: MainModel, screen: ThreadScreen) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val watched by model.app.store.watched.flow.collectAsState()
+    val watching = watched.any { it.board == screen.board && it.no == screen.no }
+    val webUrl = model.app.api.site.webUrl(screen.board, screen.no)
+    var menu by remember { mutableStateOf(false) }
+
+    // Scroll once the post is loaded
+    LaunchedEffect(screen.scrollTo, screen.items) {
+        val index = screen.items.indexOfFirst { it.post.no == screen.scrollTo }
+        if (index >= 0) {
+            screen.list.scrollToItem(index)
+            screen.scrollTo = null
+        }
+    }
+
+    fun openLink(link: Link) {
+        when (link) {
+            is Link.Url -> context.openUrl(link.url)
+            is Link.BoardLink -> model.openBoard(link.board)
+            is Link.Quote -> {
+                val here = link.threadNo == null || (link.threadNo == screen.no && (link.board ?: screen.board) == screen.board)
+                when {
+                    !here -> model.openThread(ThreadRef(link.board ?: screen.board, link.threadNo ?: link.no, link.no))
+                    screen.items.any { it.post.no == link.no } -> screen.popups.add(listOf(link.no))
+                    else -> context.toast("Post je obrisan ili filtriran")
+                }
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            topBar = {
+                TopAppBar(
+                    colors = clearBarColors(),
+                    navigationIcon = {
+                        IconButton({ model.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Nazad") }
+                    },
+                    title = {
+                        Column {
+                            Text(
+                                screen.posts.firstOrNull()?.title ?: "/${screen.board}/", maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                screen.error ?: "/${screen.board}/ · ${screen.posts.size} postova",
+                                maxLines = 1, style = MaterialTheme.typography.labelSmall,
+                                color = if (screen.error != null) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton({ model.openGallery(screen, null) }, enabled = screen.gallery.isNotEmpty()) {
+                            Icon(painterResource(R.drawable.ic_grid), "Galerija")
+                        }
+                        IconButton({ screen.toggleWatched() }) {
+                            Icon(
+                                painterResource(R.drawable.ic_bookmark), if (watching) "Prestani da pratiš" else "Prati",
+                                tint = if (watching) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            )
+                        }
+                        Box {
+                            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Još") }
+                            DropdownMenu(menu, { menu = false }) {
+                                DropdownMenuItem({ Text("Osveži") }, { menu = false; screen.load() })
+                                DropdownMenuItem({ Text("Podeli link") }, { menu = false; context.shareText(webUrl) })
+                                DropdownMenuItem({ Text("Otvori u browseru") }, { menu = false; context.openInBrowser(webUrl) })
+                            }
+                        }
+                    },
+                )
+            },
+            floatingActionButton = {
+                if (screen.list.canScrollForward) {
+                    SmallFloatingActionButton({
+                        scope.launch { if (screen.items.isNotEmpty()) screen.list.scrollToItem(screen.items.lastIndex) }
+                    }) { Icon(Icons.Default.KeyboardArrowDown, "Na dno") }
+                }
+            },
+        ) { padding ->
+            PullToRefreshBox(
+                screen.loading && screen.posts.isEmpty(), { screen.load() },
+                Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize()
+            ) {
+                val error = screen.error
+                if (error != null && screen.posts.isEmpty()) {
+                    Message(error, action = "Probaj ponovo") { screen.load() }
+                } else {
+                    LazyColumn(
+                        Modifier.fillMaxSize(), screen.list,
+                        contentPadding = PaddingValues(10.dp, 4.dp, 10.dp, 80.dp + padding.calculateBottomPadding()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(screen.items, key = { it.post.no }) { item -> PostCard(model, screen, item, ::openLink) }
+                    }
+                }
+            }
+        }
+
+        screen.popups.lastOrNull()?.let { numbers ->
+            BackHandler { screen.popups.removeAt(screen.popups.lastIndex) }
+            Popup(model, screen, numbers, ::openLink)
+        }
+    }
+}
+
+/** Shows quoted posts or replies on top of the thread. */
+@Composable
+private fun Popup(model: MainModel, screen: ThreadScreen, numbers: List<Long>, onLink: (Link) -> Unit) {
+    val items = screen.items.filter { it.post.no in numbers }
+    Box(
+        Modifier.fillMaxSize().background(Color(0x99000000))
+            .clickable(remember { MutableInteractionSource() }, null) { screen.popups.removeAt(screen.popups.lastIndex) }
+            .statusBarsPadding().navigationBarsPadding().padding(12.dp),
+        Alignment.Center,
+    ) {
+        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.background) {
+            Column {
+                LazyColumn(
+                    Modifier.heightIn(max = 560.dp).weight(1f, fill = false),
+                    contentPadding = PaddingValues(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(items, key = { it.post.no }) { item -> PostCard(model, screen, item, onLink) }
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), Arrangement.End) {
+                    if (items.size == 1) {
+                        TextButton({ screen.popups.clear(); screen.scrollTo = items[0].post.no }) { Text("Idi na post") }
+                    }
+                    TextButton({ screen.popups.clear() }) { Text("Zatvori") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PostCard(model: MainModel, screen: ThreadScreen, item: Item, onLink: (Link) -> Unit) {
+    val post = item.post
+    val colors = MaterialTheme.colorScheme
+    val extra = LocalExtraColors.current
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(16.dp)
+    var menu by remember { mutableStateOf(false) }
+
+    if (item.hidden && post.no !in screen.revealed) {
+        Text(
+            "Filtrirano: ${item.verdict?.filter}",
+            Modifier.fillMaxWidth().clip(shape).clickable { screen.revealed += post.no }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.bodySmall, color = colors.outline
+        )
+        return
+    }
+
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(colors.surfaceContainer.copy(alpha = 0.92f))
+            .then(if (item.highlighted) Modifier.border(2.dp, extra.highlight, shape) else Modifier)
+            .combinedClickable(onLongClick = { menu = true }, onClick = {})
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem({ Text("Kopiraj tekst") }, { menu = false; context.copy(post.plainText) })
+            DropdownMenuItem(
+                { Text("Kopiraj link") },
+                { menu = false; context.copy(model.app.api.site.webUrl(post.board, post.threadNo, post.no)) }
+            )
+        }
+
+        Text(
+            buildAnnotatedString {
+                if (post.subject.isNotEmpty()) {
+                    withStyle(SpanStyle(colors.onSurface, fontWeight = FontWeight.Bold)) { append(post.subject + "\n") }
+                }
+                val name = post.name.takeIf { it.isNotEmpty() && it != "Anonymous" }
+                if (name != null || post.trip.isNotEmpty()) {
+                    withStyle(SpanStyle(colors.secondary, fontWeight = FontWeight.Medium)) { append("${name.orEmpty()}${post.trip}  ") }
+                }
+                if (post.capcode.isNotEmpty()) withStyle(SpanStyle(extra.highlight)) { append("${post.capcode}  ") }
+                if (post.posterId.isNotEmpty()) append("ID ${post.posterId}  ")
+                if (post.country.isNotEmpty()) append("${post.country}  ")
+                append("${post.no}  ${formatAge(post.time)}")
+            },
+            style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant
+        )
+
+        val text = postText(post, onLink)
+        val media = post.media
+        if (media != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    Modifier.size(if (text.isEmpty()) 180.dp else 110.dp).clip(RoundedCornerShape(12.dp))
+                        .background(colors.surfaceContainerHigh).clickable { model.openGallery(screen, post.no) }
+                ) {
+                    if (media.spoiler) {
+                        Text("Spojler", Modifier.align(Alignment.Center), color = colors.outline)
+                    } else {
+                        AsyncImage(media.thumbUrl, media.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }
+                    if (media.isVideo || media.isGif) TypeLabel(media.ext, Modifier.align(Alignment.TopEnd))
+                }
+                if (text.isNotEmpty() && text.length < 160) Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            }
+        } else if (post.fileDeleted) {
+            Text("Fajl je obrisan", style = MaterialTheme.typography.bodySmall, color = colors.outline)
+        }
+        if (text.isNotEmpty() && (media == null || text.length >= 160)) {
+            Text(text, style = MaterialTheme.typography.bodyMedium)
+        }
+
+        if (item.repliedBy.isNotEmpty()) {
+            Text(
+                "Odgovori: ${item.repliedBy.size}",
+                Modifier.clip(RoundedCornerShape(8.dp)).clickable { screen.popups.add(item.repliedBy) }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelLarge, color = colors.primary
+            )
+        }
+    }
+}
