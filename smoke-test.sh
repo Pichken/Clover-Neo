@@ -10,7 +10,7 @@ ACTIVITY=$PKG/.MainActivity
 . "$HERE/lib.sh"
 
 init_device
-adb install -r "$APK" || { log "FAIL: install"; exit 0; }
+adb install -r "$APK" || { log "FAIL: install"; touch "$OUT/failed"; exit 0; }
 adb logcat -c
 
 adb shell am start -W -n "$ACTIVITY"
