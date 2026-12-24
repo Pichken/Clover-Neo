@@ -2,7 +2,11 @@
 
 package io.github.pichken.detelina.ui
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -77,6 +81,7 @@ fun ThreadView(model: MainModel, screen: ThreadScreen) {
     val watching = watched.any { it.board == screen.board && it.no == screen.no }
     val webUrl = model.app.api.site.webUrl(screen.board, screen.no)
     var menu by remember { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     // Scroll once the post is loaded
     LaunchedEffect(screen.scrollTo, screen.items) {
@@ -131,7 +136,13 @@ fun ThreadView(model: MainModel, screen: ThreadScreen) {
                         IconButton({ model.openGallery(screen, null) }, enabled = screen.gallery.isNotEmpty()) {
                             Icon(painterResource(R.drawable.ic_grid), "Galerija")
                         }
-                        IconButton({ screen.toggleWatched() }) {
+                        IconButton({
+                            // Android only shows the question if it was not answered before
+                            if (Build.VERSION.SDK_INT >= 33 && !watching && model.app.store.notifications.value) {
+                                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            screen.toggleWatched()
+                        }) {
                             Icon(
                                 painterResource(R.drawable.ic_bookmark), if (watching) "Prestani da pratiš" else "Prati",
                                 tint = if (watching) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline

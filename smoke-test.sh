@@ -12,6 +12,8 @@ ACTIVITY=$PKG/.MainActivity
 init_device
 adb install -r "$APK" || { log "FAIL: install"; touch "$OUT/failed"; exit 0; }
 adb logcat -c
+# Android explains full screen the first time, that covers the pictures
+adb shell settings put secure immersive_mode_confirmations confirmed
 
 adb shell am start -W -n "$ACTIVITY"
 shot start 8
@@ -20,8 +22,7 @@ if ! alive; then
 else
     tap text 'Filteri' last && shot filters
     tap text 'Praćeno' last && shot watched
-    [ "$API" -ge 33 ] && tap resource-id 'permission_allow_button$'
-    tap text 'Podešavanja' last && shot settings
+    tap text 'Opcije' last && shot settings
     adb shell input swipe $((WIDTH * 9 / 10)) $((HEIGHT / 4)) 0 $((HEIGHT / 4)) 300
     adb shell input swipe $((WIDTH * 9 / 10)) $((HEIGHT / 4)) 0 $((HEIGHT / 4)) 300
     sleep 1
@@ -34,7 +35,8 @@ else
     THREAD=$(first_thread po)
     open_url "https://boards.4chan.org/po/thread/$THREAD"
     shot thread 7
-    tap content-desc '^Prati$'
+    tap content-desc '^Prati$' && shot permission
+    [ "$API" -ge 33 ] && tap resource-id 'permission_allow_button$'
     tap content-desc '^Galerija$' && shot gallery 5
     adb shell input tap $((WIDTH / 6)) $((HEIGHT / 5))
     shot image 6
@@ -54,6 +56,28 @@ else
         sleep 1
     done
     shot video-after-swipes 8
+    back; back; back
+    adb shell am start -n "$ACTIVITY" > /dev/null
+    sleep 2
+    back
+    tap text 'Praćeno' last && shot watched-thread 5
+
+    # A dot is in every file name, so only the picture of the first post may be left
+    tap text 'Filteri' last
+    tap content-desc '^Novi filter$' && sleep 1
+    tap class 'EditText$' && sleep 1
+    adb shell input text .
+    shot filter-dialog
+    tap text '^Sačuvaj$' && shot filter-saved
+    THREAD=$(first_thread po)
+    open_url "https://boards.4chan.org/po/thread/$THREAD"
+    shot filtered-thread 6
+    tap content-desc '^Galerija$' && shot filtered-gallery 3
+    if python3 "$HERE/ui.py" "$OUT/current.xml" text '^Galerija · 1$' > /dev/null; then
+        log "filtered pictures are not in the gallery"
+    else
+        log "FAIL: filtered pictures are in the gallery"
+    fi
 fi
 
 check_crashes "$PKG" || touch "$OUT/failed"

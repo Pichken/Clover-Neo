@@ -1,0 +1,74 @@
+name: Detelina
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [detelina]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: detelina
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Test key, Gradle and the emulator helpers of Clover Neo
+      NEO: ${{ github.workspace }}/neo
+      KEYSTORE: ${{ github.workspace }}/neo/Clover/app/dev.keystore
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+          path: neo
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Build and test
+        run: |
+          # Minutes, so a newer build always has a higher number
+          export BUILD_NUMBER=$(( $(date +%s) / 60 ))
+          export BUILD_DATE=$(TZ=Europe/Belgrade date +%m%d.%H%M)
+          "$NEO/Clover/gradlew" -p "$GITHUB_WORKSPACE" testDebugUnitTest assembleRelease --console plain
+          mkdir out
+          cp app/build/outputs/apk/release/app-release.apk "out/Detelina-$BUILD_DATE.apk"
+
+      - name: Prepare the emulator
+        continue-on-error: true
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Try the app on an emulator
+        continue-on-error: true
+        timeout-minutes: 20
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash smoke-test.sh out/*.apk "$RUNNER_TEMP/smoke" "$NEO/.github/scripts"
+
+      # An app that crashes is not worth downloading
+      - name: Check that it worked
+        run: test ! -e "$RUNNER_TEMP/smoke/failed"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Detelina
+          path: out

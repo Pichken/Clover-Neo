@@ -2,11 +2,7 @@
 
 package io.github.pichken.detelina.ui
 
-import android.Manifest
-import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -114,7 +110,7 @@ fun HomeView(model: MainModel) {
                 )
                 NavigationBarItem(
                     model.tab == Tab.SETTINGS, { model.tab = Tab.SETTINGS },
-                    { Icon(Icons.Default.Settings, null) }, label = { Text("Podešavanja", maxLines = 1) }
+                    { Icon(Icons.Default.Settings, null) }, label = { Text("Opcije") }
                 )
             }
         },
@@ -178,7 +174,10 @@ private fun BoardsTab(model: MainModel) {
 
     TabScaffold("Detelina") { padding ->
         val boards = model.boards.filter { nsfw || !it.nsfw }
-        val found = boards.filter { it.id.startsWith(query.trim(), true) || it.title.contains(query.trim(), true) }
+        val text = query.trim().trim('/')
+        // Boards whose name starts with the text come first: "po" is /po/, not Weapons
+        val found = boards.filter { it.id.startsWith(text, true) || it.title.contains(text, true) }
+            .sortedBy { if (text.isEmpty() || it.id.startsWith(text, true)) 0 else 1 }
         val (pinned, others) = found.partition { it.id in favorites }
         Column(Modifier.padding(padding)) {
             OutlinedTextField(
@@ -226,14 +225,7 @@ private fun BoardRow(board: Board, favorite: Boolean, onClick: () -> Unit, onFav
 private fun WatchedTab(model: MainModel) {
     val store = model.app.store
     val watched by store.watched.flow.collectAsState()
-    val notifications by store.notifications.flow.collectAsState()
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    LaunchedEffect(Unit) {
-        model.checkWatched()
-        if (Build.VERSION.SDK_INT >= 33 && watched.isNotEmpty() && notifications) {
-            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
+    LaunchedEffect(Unit) { model.checkWatched() }
 
     TabScaffold("Praćeno") { padding ->
         if (watched.isEmpty()) {
@@ -380,7 +372,7 @@ private fun FilterDialog(filter: Filter?, onDismiss: () -> Unit, onDelete: () ->
 private fun SettingsTab(model: MainModel) {
     val store = model.app.store
     val look by store.look.flow.collectAsState()
-    TabScaffold("Podešavanja") { padding ->
+    TabScaffold("Opcije") { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Text("Tema", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.primary)
             Row(
