@@ -178,6 +178,7 @@ class MainModel(application: android.app.Application) : AndroidViewModel(applica
     val app = application as DetelinaApp
     var tab by mutableStateOf(Tab.BOARDS)
     val stack = mutableStateListOf<Screen>()
+    var crash = app.takeCrash()
 
     var boards by mutableStateOf<List<Board>>(emptyList())
         private set

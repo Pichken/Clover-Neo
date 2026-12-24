@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Opens the main screens on an emulator, and prints small screenshots in the log as base64.
+# Usage: smoke-test.sh APK OUT_DIR SCRIPTS_DIR, run in the emulator step of the workflow.
+set -u
+APK=$1
+OUT=$2
+HERE=$3
+PKG=io.github.pichken.detelina
+ACTIVITY=$PKG/.MainActivity
+. "$HERE/lib.sh"
+
+init_device
+adb install -r "$APK" || { log "FAIL: install"; exit 0; }
+adb logcat -c
+
+adb shell am start -W -n "$ACTIVITY"
+shot start 8
+if ! alive; then
+    log "FAIL: the app does not start"
+else
+    tap text 'Filteri' last && shot filters
+    tap text 'Praćeno' last && shot watched
+    [ "$API" -ge 33 ] && tap resource-id 'permission_allow_button$'
+    tap text 'Podešavanja' last && shot settings
+    adb shell input swipe $((WIDTH * 9 / 10)) $((HEIGHT / 4)) 0 $((HEIGHT / 4)) 300
+    adb shell input swipe $((WIDTH * 9 / 10)) $((HEIGHT / 4)) 0 $((HEIGHT / 4)) 300
+    sleep 1
+    tap text 'Kafana' && shot kafana
+    tap text 'Bordovi' last
+    type_into class 'EditText$' po
+    shot search
+    tap text '^/po/' && shot catalog 7
+
+    THREAD=$(first_thread po)
+    open_url "https://boards.4chan.org/po/thread/$THREAD"
+    shot thread 7
+    tap content-desc '^Prati$'
+    tap content-desc '^Galerija$' && shot gallery 5
+    adb shell input tap $((WIDTH / 6)) $((HEIGHT / 5))
+    shot image 6
+    adb shell input swipe $((WIDTH * 9 / 10)) $((HEIGHT / 2)) $((WIDTH / 10)) $((HEIGHT / 2)) 200
+    shot image-next 5
+    back; back; back
+
+    # The board for videos
+    THREAD=$(first_thread wsg)
+    open_url "https://boards.4chan.org/wsg/thread/$THREAD"
+    shot video-thread 6
+    tap content-desc '^Galerija$' && sleep 3
+    adb shell input tap $((WIDTH / 6)) $((HEIGHT / 5))
+    shot video 9
+    for _ in 1 2 3 4; do
+        adb shell input swipe $((WIDTH * 9 / 10)) $((HEIGHT / 2)) $((WIDTH / 10)) $((HEIGHT / 2)) 150
+        sleep 1
+    done
+    shot video-after-swipes 8
+fi
+
+check_crashes "$PKG" || touch "$OUT/failed"
+grep -q '^FAIL' "$STEPS" && touch "$OUT/failed"
+
+echo "=== CRASH LOG"
+head -c 20000 "$OUT/crash.txt"
+echo "=== WARNINGS"
+grep -E 'ExoPlayer|MediaCodec|AndroidRuntime|coil|OkHttp' "$OUT/logcat.txt" | grep -E ' [WE] ' | tail -40
+python3 -m pip install -q --break-system-packages pillow
+python3 - "$OUT" <<'PY'
+import base64, glob, io, sys
+from PIL import Image
+for path in sorted(glob.glob(sys.argv[1] + '/*.png')):
+    try:
+        image = Image.open(path).convert('RGB')
+    except Exception as e:
+        print('bad', path, e)
+        continue
+    image.thumbnail((400, 900))
+    data = io.BytesIO()
+    image.save(data, 'JPEG', quality=60)
+    print('=== SHOT', path.split('/')[-1], base64.b64encode(data.getvalue()).decode())
+PY
+exit 0

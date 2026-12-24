@@ -1,6 +1,8 @@
 package io.github.pichken.detelina
 
 import android.app.Application
+import android.content.Context
+import android.os.Build
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -32,6 +34,28 @@ class DetelinaApp : Application(), SingletonImageLoader.Factory {
         SimpleCache(
             File(cacheDir, "video"), LeastRecentlyUsedCacheEvictor(300L * 1024 * 1024), StandaloneDatabaseProvider(this)
         )
+    }
+
+    private val crashFile by lazy { File(filesDir, "crash.txt") }
+
+    /** The error of the last crash, null if there was none. It is only returned once. */
+    fun takeCrash(): String? = try {
+        if (crashFile.exists()) crashFile.readText().also { crashFile.delete() } else null
+    } catch (e: java.io.IOException) {
+        null
+    }
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                crashFile.writeText("Detelina ${BuildConfig.VERSION_NAME}, Android ${Build.VERSION.RELEASE}, ${Build.MODEL}\n${error.stackTraceToString()}")
+            } catch (e: java.io.IOException) {
+                // The normal handling of the crash is more important
+            }
+            previous?.uncaughtException(thread, error)
+        }
     }
 
     override fun onCreate() {

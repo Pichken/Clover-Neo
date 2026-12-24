@@ -69,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,6 +88,7 @@ import io.github.pichken.detelina.data.Store
 fun HomeView(model: MainModel) {
     val watched by model.app.store.watched.flow.collectAsState()
     val unread = watched.sumOf { it.unread }
+    CrashReport(model)
     BackHandler(enabled = model.stack.isEmpty() && model.tab != Tab.BOARDS) { model.tab = Tab.BOARDS }
 
     Scaffold(
@@ -127,6 +129,30 @@ fun HomeView(model: MainModel) {
             }
         }
     }
+}
+
+/** After a crash: the error, to copy and send. */
+@Composable
+private fun CrashReport(model: MainModel) {
+    val context = LocalContext.current
+    var crash by remember { mutableStateOf(model.crash) }
+    val text = crash ?: return
+    val close = {
+        model.crash = null
+        crash = null
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Prošli put je puklo") },
+        text = {
+            Text(
+                text.lines().take(12).joinToString("\n"), style = MaterialTheme.typography.bodySmall,
+                maxLines = 14, overflow = TextOverflow.Ellipsis
+            )
+        },
+        confirmButton = { TextButton({ context.copy(text); close() }) { Text("Kopiraj grešku") } },
+        dismissButton = { TextButton(close) { Text("Zatvori") } },
+    )
 }
 
 @Composable
