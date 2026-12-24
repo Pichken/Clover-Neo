@@ -42,7 +42,7 @@ fun Context.openVideo(url: String) = open(Intent(Intent.ACTION_VIEW).setDataAndT
 fun Context.shareText(text: String) =
     open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
 
-private fun Context.open(intent: Intent) {
+fun Context.open(intent: Intent) {
     try {
         startActivity(intent)
     } catch (e: ActivityNotFoundException) {

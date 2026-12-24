@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -26,19 +27,25 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -59,8 +66,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -91,6 +100,7 @@ import io.github.pichken.detelina.core.ThreadRef
 import io.github.pichken.detelina.data.readable
 import io.github.pichken.detelina.data.saveMedia
 import kotlin.math.abs
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -195,13 +205,16 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
             val item = posts[page].media
             if (item != null) {
                 if (item.isVideo) {
-                    VideoPage(app, item, active && page == pager.settledPage, muted, onBars = { bars = it })
+                    VideoPage(app, item, active && page == pager.settledPage, muted, if (posts.size > 1) STRIP_HEIGHT else 0.dp, onBars = { bars = it })
                 } else {
                     ImagePage(item, page == pager.settledPage, onTap = { close() }, onLongPress = { info = true })
                 }
             }
         }
 
+        if ((bars || !media.isVideo) && pulled == 0f && posts.size > 1) {
+            Strip(posts, pager.currentPage, Modifier.align(Alignment.BottomCenter)) { scope.launch { pager.scrollToPage(it) } }
+        }
         if ((bars || !media.isVideo) && pulled == 0f) {
             Row(
                 Modifier.fillMaxWidth().background(Color(0x99000000)).displayCutoutPadding().padding(4.dp),
@@ -248,6 +261,42 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
     }
 
     if (info) FileInfo(current, app.api.site.webUrl(current.board, current.threadNo, current.no)) { info = false }
+}
+
+val STRIP_HEIGHT = 64.dp
+
+/** Small pictures of all files, to jump far. The current one stays in the middle. */
+@Composable
+private fun Strip(posts: List<Post>, current: Int, modifier: Modifier, onClick: (Int) -> Unit) {
+    val state = rememberLazyListState(current)
+    LaunchedEffect(current) {
+        // The width is not known before the first layout
+        val info = snapshotFlow { state.layoutInfo }.first { it.viewportSize.width > 0 }
+        val item = info.visibleItemsInfo.firstOrNull()?.size ?: 0
+        val offset = -(info.viewportSize.width - item) / 2
+        if (abs(state.firstVisibleItemIndex - current) > 15) state.scrollToItem(current, offset) else state.animateScrollToItem(current, offset)
+    }
+    LazyRow(
+        modifier.fillMaxWidth().background(Color(0x99000000)).height(STRIP_HEIGHT), state,
+        contentPadding = PaddingValues(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        itemsIndexed(posts, key = { _, post -> post.no }) { index, post ->
+            val media = post.media
+            val shape = RoundedCornerShape(5.dp)
+            Box(
+                Modifier.size(48.dp).clip(shape).background(Color(0xFF2A2A2A))
+                    .then(if (index == current) Modifier.border(2.dp, Color.White, shape) else Modifier.alpha(0.6f))
+                    .clickable(onClickLabel = "Otvori ${index + 1}. fajl") { onClick(index) },
+                Alignment.Center,
+            ) {
+                if (media != null && !media.spoiler) {
+                    AsyncImage(media.thumbUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+                if (media?.isVideo == true) Icon(Icons.Default.PlayArrow, null, tint = Color.White)
+            }
+        }
+    }
 }
 
 /** Hides the bars of the phone, and always brings them back when leaving. */

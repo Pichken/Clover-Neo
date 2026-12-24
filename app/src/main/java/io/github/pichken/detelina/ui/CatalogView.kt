@@ -1,11 +1,13 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
 package io.github.pichken.detelina.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,6 +89,8 @@ fun CatalogView(model: MainModel, screen: CatalogScreen, active: Boolean) {
     val look = views[screen.board] ?: CatalogLook.LIST
     val query = screen.query
     val items = remember(screen.items, sort, query) { screen.shown() }
+    var filtering by remember { mutableStateOf<Post?>(null) }
+    filtering?.let { FilterFromPost(model, it) { filtering = null } }
 
     BackHandler(enabled = active && query != null) { screen.query = null }
     LaunchedEffect(screen.scrollTo) {
@@ -122,14 +126,17 @@ fun CatalogView(model: MainModel, screen: CatalogScreen, active: Boolean) {
                     horizontalArrangement = Arrangement.spacedBy(space),
                 ) {
                     items(items, key = { it.post.no }, contentType = { look }) { item ->
-                        val open = { model.openThread(ThreadRef(item.post.board, item.post.no)) }
-                        val openMedia = { model.openGallery(screen, item.post.no) }
+                        val actions = Actions(
+                            open = { model.openThread(ThreadRef(item.post.board, item.post.no)) },
+                            openMedia = { model.openGallery(screen, item.post.no) },
+                            filter = { filtering = item.post },
+                        )
                         when {
                             item.hidden && item.post.no !in screen.revealed ->
                                 HiddenThread(item) { screen.revealed += item.post.no }
-                            look == CatalogLook.LIST -> ThreadRow(item, open, openMedia)
-                            look == CatalogLook.WALL -> ThreadTile(item, open, openMedia)
-                            else -> ThreadCard(item, open, openMedia)
+                            look == CatalogLook.LIST -> ThreadRow(item, actions)
+                            look == CatalogLook.WALL -> ThreadTile(item, actions)
+                            else -> ThreadCard(item, actions)
                         }
                     }
                 }
@@ -252,9 +259,12 @@ private fun LookIcon(look: CatalogLook) = when (look) {
     CatalogLook.WALL -> Icon(painterResource(R.drawable.ic_wall), null)
 }
 
+/** A tap on the thread, a tap on its picture and a long press anywhere. */
+private class Actions(val open: () -> Unit, val openMedia: () -> Unit, val filter: () -> Unit)
+
 /** The background of a thread, with a border if a filter highlights it. */
 @Composable
-private fun threadModifier(item: Item, corner: Dp, onClick: () -> Unit): Modifier {
+private fun threadModifier(item: Item, corner: Dp, actions: Actions): Modifier {
     val shape = RoundedCornerShape(corner)
     val colors = MaterialTheme.colorScheme
     return Modifier.fillMaxWidth().clip(shape).background(colors.surfaceContainerLow)
@@ -265,7 +275,7 @@ private fun threadModifier(item: Item, corner: Dp, onClick: () -> Unit): Modifie
                 else -> Modifier
             }
         )
-        .clickable(onClick = onClick)
+        .combinedClickable(onLongClick = actions.filter, onClick = actions.open)
 }
 
 @Composable
@@ -280,9 +290,10 @@ private fun HiddenThread(item: Item, onReveal: () -> Unit) {
 }
 
 @Composable
-private fun Thumbnail(media: Media, modifier: Modifier, onClick: () -> Unit) {
+private fun Thumbnail(media: Media, modifier: Modifier, actions: Actions) {
     Box(
-        modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClickLabel = "Otvori fajl", onClick = onClick)
+        modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .combinedClickable(onClickLabel = "Otvori fajl", onLongClick = actions.filter, onClick = actions.openMedia)
     ) {
         if (media.spoiler) {
             Text("Spojler", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.outline)
@@ -320,10 +331,10 @@ private fun ThreadText(post: Post, lines: Int) {
 }
 
 @Composable
-private fun ThreadCard(item: Item, onOpen: () -> Unit, onMedia: () -> Unit) {
+private fun ThreadCard(item: Item, actions: Actions) {
     val post = item.post
-    Column(threadModifier(item, 8.dp, onOpen)) {
-        post.media?.let { Thumbnail(it, Modifier.fillMaxWidth().aspectRatio(it.ratio(0.8f, 1.8f)), onMedia) }
+    Column(threadModifier(item, 8.dp, actions)) {
+        post.media?.let { Thumbnail(it, Modifier.fillMaxWidth().aspectRatio(it.ratio(0.8f, 1.8f)), actions) }
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(4.dp)) {
             ThreadText(post, 6)
             Text(stats(post), maxLines = 1, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -332,16 +343,16 @@ private fun ThreadCard(item: Item, onOpen: () -> Unit, onMedia: () -> Unit) {
 }
 
 @Composable
-private fun ThreadRow(item: Item, onOpen: () -> Unit, onMedia: () -> Unit) {
+private fun ThreadRow(item: Item, actions: Actions) {
     val post = item.post
     val colors = MaterialTheme.colorScheme
     Row(
-        threadModifier(item, 0.dp, onOpen).bottomLine(colors.outlineVariant)
+        threadModifier(item, 0.dp, actions).bottomLine(colors.outlineVariant)
     ) {
         post.media?.let {
             // The space around the picture opens the file too, so that a tap is hard to miss
-            Box(Modifier.clickable(onClickLabel = "Otvori fajl", onClick = onMedia).padding(12.dp)) {
-                Thumbnail(it, Modifier.size(72.dp).clip(RoundedCornerShape(6.dp)), onMedia)
+            Box(Modifier.clickable(onClickLabel = "Otvori fajl", onClick = actions.openMedia).padding(12.dp)) {
+                Thumbnail(it, Modifier.size(72.dp).clip(RoundedCornerShape(6.dp)), actions)
             }
         }
         Column(
@@ -361,18 +372,18 @@ private fun ThreadRow(item: Item, onOpen: () -> Unit, onMedia: () -> Unit) {
 
 /** Here the picture opens the file too, the number of replies opens the thread. */
 @Composable
-private fun ThreadTile(item: Item, onOpen: () -> Unit, onMedia: () -> Unit) {
+private fun ThreadTile(item: Item, actions: Actions) {
     val post = item.post
     val media = post.media
-    Box(threadModifier(item, 3.dp, onOpen)) {
+    Box(threadModifier(item, 3.dp, actions)) {
         if (media != null) {
-            Thumbnail(media, Modifier.fillMaxWidth().aspectRatio(media.ratio(0.5f, 2f)), onMedia)
+            Thumbnail(media, Modifier.fillMaxWidth().aspectRatio(media.ratio(0.5f, 2f)), actions)
         } else {
             Text(post.title, Modifier.padding(10.dp).padding(bottom = 26.dp), maxLines = 6, style = MaterialTheme.typography.bodySmall)
         }
         Text(
             "${post.replies} odg.",
-            Modifier.align(Alignment.BottomStart).clickable(onClickLabel = "Otvori thread", onClick = onOpen).padding(5.dp)
+            Modifier.align(Alignment.BottomStart).clickable(onClickLabel = "Otvori thread", onClick = actions.open).padding(5.dp)
                 .clip(RoundedCornerShape(5.dp)).background(Color(0xB3000000)).padding(horizontal = 8.dp, vertical = 5.dp),
             color = Color.White, style = MaterialTheme.typography.labelSmall
         )

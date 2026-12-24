@@ -3,6 +3,8 @@
 package io.github.pichken.detelina.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +49,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,6 +61,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,8 +80,16 @@ import io.github.pichken.detelina.core.Board
 import io.github.pichken.detelina.core.Filter
 import io.github.pichken.detelina.core.FilterAction
 import io.github.pichken.detelina.core.FilterEngine
+import io.github.pichken.detelina.core.Post
 import io.github.pichken.detelina.core.ThreadRef
+import io.github.pichken.detelina.core.filterSuggestions
+import io.github.pichken.detelina.data.AppUpdate
+import io.github.pichken.detelina.data.BadUpdateException
 import io.github.pichken.detelina.data.Store
+import io.github.pichken.detelina.data.installIntent
+import io.github.pichken.detelina.data.readUpdate
+import java.io.IOException
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeView(model: MainModel) {
@@ -382,9 +394,23 @@ private fun FiltersTab(model: MainModel) {
     }
 }
 
+/** For a post that the user wants to see less of, with what stands out in it to choose from. */
 @Composable
-private fun FilterDialog(filter: Filter?, onDismiss: () -> Unit, onDelete: () -> Unit, onSave: (Filter) -> Unit) {
-    var pattern by remember { mutableStateOf(filter?.pattern.orEmpty()) }
+fun FilterFromPost(model: MainModel, post: Post, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    FilterDialog(null, onDismiss, onDelete = {}, suggestions = remember(post) { filterSuggestions(post) }) { filter ->
+        model.app.store.filters.update { it + filter }
+        context.toast("Filter je dodat")
+        onDismiss()
+    }
+}
+
+@Composable
+private fun FilterDialog(
+    filter: Filter?, onDismiss: () -> Unit, onDelete: () -> Unit, suggestions: List<String> = emptyList(),
+    onSave: (Filter) -> Unit,
+) {
+    var pattern by remember { mutableStateOf(filter?.pattern ?: suggestions.firstOrNull().orEmpty()) }
     var boards by remember { mutableStateOf(filter?.boards.orEmpty().joinToString(" ")) }
     var regex by remember { mutableStateOf(filter?.regex ?: false) }
     var action by remember { mutableStateOf(filter?.action ?: FilterAction.HIDE) }
@@ -396,13 +422,20 @@ private fun FilterDialog(filter: Filter?, onDismiss: () -> Unit, onDelete: () ->
     val invalid = regex && FilterEngine.compile(new) == null
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (filter == null) "Novi filter" else "Izmeni filter") },
+        title = { Text(if (filter != null) "Izmeni filter" else if (suggestions.isEmpty()) "Novi filter" else "Sakrij ovakve") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     pattern, { pattern = it }, label = { Text("Tekst, ime fajla ili autor") }, singleLine = true,
                     isError = invalid, supportingText = if (invalid) ({ Text("Regex nije ispravan") }) else null
                 )
+                if (suggestions.isNotEmpty()) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                        for (text in suggestions) {
+                            SuggestionChip({ pattern = text }, { Text(text.take(24), maxLines = 1) })
+                        }
+                    }
+                }
                 Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                     for (option in FilterAction.entries) {
                         FilterChip(action == option, { action = option }, { Text(option.label) })
@@ -444,7 +477,7 @@ private fun SettingsTab(model: MainModel) {
                 Toggle("Prikaži NSFW bordove", "Samo za punoletne", store.nsfw)
             }
             Group("Praćenje") { Toggle("Obaveštenja", "Za nove odgovore u praćenim threadovima", store.notifications) }
-            SettingText("Verzija ${BuildConfig.VERSION_NAME}", "Postovanje stiže kasnije", Modifier.padding(16.dp))
+            Group("Aplikacija") { UpdateFromFile() }
         }
     }
 }
@@ -458,6 +491,61 @@ private fun Toggle(title: String, description: String, setting: Store.Value<Bool
     ) {
         SettingText(title, description, Modifier.weight(1f).padding(end = 16.dp))
         Switch(value, { setting.set(it) })
+    }
+}
+
+/** Installs a newer APK, also straight from the zip that GitHub makes. */
+@Composable
+private fun UpdateFromFile() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var reading by remember { mutableStateOf(false) }
+    var update by remember { mutableStateOf<AppUpdate?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            reading = true
+            try {
+                update = readUpdate(context, uri)
+            } catch (e: BadUpdateException) {
+                error = e.message
+            } catch (e: IOException) {
+                error = "Fajl ne može da se pročita"
+            } finally {
+                reading = false
+            }
+        }
+    }
+
+    Row(
+        // File managers don't agree on the type of an APK
+        Modifier.fillMaxWidth().clickable(enabled = !reading) { picker.launch(arrayOf("*/*")) }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingText("Ažuriraj iz fajla", "Zip sa GitHuba ili APK · sada ${BuildConfig.VERSION_NAME}", Modifier.weight(1f))
+        if (reading) CircularProgressIndicator(Modifier.size(24.dp))
+    }
+
+    update?.let {
+        AlertDialog(
+            onDismissRequest = { update = null },
+            title = { Text("Instaliraj ovu verziju?") },
+            text = { Text("Sada: ${BuildConfig.VERSION_NAME}\nNova: ${it.version}\n\nInstaliraj samo ono što si sama bildovala.") },
+            confirmButton = {
+                TextButton({
+                    update = null
+                    context.open(installIntent(context, it))
+                }) { Text("Instaliraj") }
+            },
+            dismissButton = { TextButton({ update = null }) { Text("Otkaži") } },
+        )
+    }
+    error?.let {
+        AlertDialog(
+            onDismissRequest = { error = null }, title = { Text("Ne može") }, text = { Text(it) },
+            confirmButton = { TextButton({ error = null }) { Text("U redu") } },
+        )
     }
 }
 

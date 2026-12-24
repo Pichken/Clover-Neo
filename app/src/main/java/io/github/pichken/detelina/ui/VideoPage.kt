@@ -1,12 +1,20 @@
 package io.github.pichken.detelina.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.view.GestureDetector
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import androidx.annotation.OptIn
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -19,9 +27,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -39,6 +52,7 @@ import io.github.pichken.detelina.DetelinaApp
 import io.github.pichken.detelina.R
 import io.github.pichken.detelina.core.Media
 import io.github.pichken.detelina.data.USER_AGENT
+import kotlinx.coroutines.delay
 
 /** The software decoders of Android first. Slower, but they play files that the chip refuses. */
 @OptIn(UnstableApi::class)
@@ -69,10 +83,10 @@ private fun createPlayer(context: Context, app: DetelinaApp, media: Media, softw
  * supported" if the pages next to it use them all.
  */
 @Composable
-fun VideoPage(app: DetelinaApp, media: Media, active: Boolean, muted: Boolean, onBars: (Boolean) -> Unit) {
+fun VideoPage(app: DetelinaApp, media: Media, active: Boolean, muted: Boolean, bottom: Dp, onBars: (Boolean) -> Unit) {
     Box(Modifier.fillMaxSize(), Alignment.Center) {
         if (active) {
-            ActiveVideo(app, media, muted, onBars)
+            ActiveVideo(app, media, muted, bottom, onBars)
         } else if (!media.spoiler) {
             AsyncImage(media.thumbUrl, media.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
@@ -81,7 +95,7 @@ fun VideoPage(app: DetelinaApp, media: Media, active: Boolean, muted: Boolean, o
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun ActiveVideo(app: DetelinaApp, media: Media, muted: Boolean, onBars: (Boolean) -> Unit) {
+private fun ActiveVideo(app: DetelinaApp, media: Media, muted: Boolean, bottom: Dp, onBars: (Boolean) -> Unit) {
     val context = LocalContext.current
     val foreground by app.foreground.collectAsState()
     val currentOnBars by rememberUpdatedState(onBars)
@@ -108,9 +122,29 @@ private fun ActiveVideo(app: DetelinaApp, media: Media, muted: Boolean, onBars: 
     LaunchedEffect(player, muted) { player.volume = if (muted) 0f else 1f }
     KeepScreenOn()
 
+    // What a gesture did, shown for a moment
+    var hint by remember { mutableStateOf<String?>(null) }
+    var hints by remember { mutableIntStateOf(0) }
+    LaunchedEffect(hints) {
+        if (hint != FAST) {
+            delay(700)
+            hint = null
+        }
+    }
+    val gestures = remember {
+        VideoGestures {
+            hint = it
+            hints++
+        }
+    }
+    val bottomPx = with(LocalDensity.current) { bottom.roundToPx() }
+
     AndroidView(
         factory = { viewContext ->
             (LayoutInflater.from(viewContext).inflate(R.layout.player, null) as PlayerView).apply {
+                gestures.attach(this)
+                // The pictures of the other files are below the controls
+                findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.setPadding(0, 0, 0, bottomPx)
                 setShowNextButton(false)
                 setShowPreviousButton(false)
                 controllerShowTimeoutMs = 2500
@@ -124,6 +158,13 @@ private fun ActiveVideo(app: DetelinaApp, media: Media, muted: Boolean, onBars: 
         onRelease = { it.player = null },
     )
 
+    hint?.let {
+        Text(
+            it, Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x99000000)).padding(horizontal = 18.dp, vertical = 10.dp),
+            color = Color.White, style = MaterialTheme.typography.titleMedium
+        )
+    }
+
     error?.let {
         val network = it.errorCode in 2000..2999
         Failed(
@@ -133,6 +174,49 @@ private fun ActiveVideo(app: DetelinaApp, media: Media, muted: Boolean, onBars: 
             error = null
             software = false
             attempt++
+        }
+    }
+}
+
+private const val FAST = "2×"
+private const val STEP_MS = 5000L
+
+/** Double tap on the left or right to jump, hold to play twice as fast. A tap shows the controls. */
+@OptIn(UnstableApi::class)
+private class VideoGestures(private val onHint: (String?) -> Unit) {
+    private var fast = false
+
+    @SuppressLint("ClickableViewAccessibility")
+    fun attach(view: PlayerView) {
+        val detector = GestureDetector(view.context, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+
+            override fun onSingleTapConfirmed(e: MotionEvent) = view.performClick()
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                val player = view.player ?: return false
+                val back = e.x < view.width / 2f
+                val end = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+                player.seekTo((player.currentPosition + if (back) -STEP_MS else STEP_MS).coerceIn(0, end))
+                onHint(if (back) "−5 s" else "+5 s")
+                return true
+            }
+
+            override fun onLongPress(e: MotionEvent) {
+                val player = view.player ?: return
+                fast = true
+                player.setPlaybackSpeed(2f)
+                onHint(FAST)
+            }
+        })
+        view.setOnTouchListener { _, event ->
+            detector.onTouchEvent(event)
+            if (fast && (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)) {
+                fast = false
+                view.player?.setPlaybackSpeed(1f)
+                onHint(null)
+            }
+            true
         }
     }
 }

@@ -265,6 +265,8 @@ private fun PostCard(model: MainModel, screen: ThreadScreen, item: Item, onLink:
     val extra = LocalExtraColors.current
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
+    var filtering by remember { mutableStateOf(false) }
+    if (filtering) FilterFromPost(model, post) { filtering = false }
 
     if (item.hidden && post.no !in screen.revealed) {
         Text(
@@ -284,6 +286,7 @@ private fun PostCard(model: MainModel, screen: ThreadScreen, item: Item, onLink:
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         DropdownMenu(menu, { menu = false }) {
+            if (!post.isOp) DropdownMenuItem({ Text("Sakrij ovakve") }, { menu = false; filtering = true })
             DropdownMenuItem({ Text("Kopiraj tekst") }, { menu = false; context.copy(post.plainText) })
             DropdownMenuItem(
                 { Text("Kopiraj link") },

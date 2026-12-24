@@ -72,6 +72,9 @@ else
     fi
     open_url "https://boards.4chan.org/po/thread/$THREAD"
     sleep 5
+    adb shell input swipe $((WIDTH * 3 / 4)) $((HEIGHT * 7 / 10)) $((WIDTH * 3 / 4)) $((HEIGHT * 7 / 10)) 900
+    tap text '^Sakrij ovakve$' && shot filter-from-post
+    tap text '^Otkaži$'
     tap content-desc '^Prati$' && shot permission
     [ "$API" -ge 33 ] && tap resource-id 'permission_allow_button$'
     tap content-desc '^Galerija$' && shot gallery 5
@@ -120,6 +123,15 @@ else
         sleep 1
     done
     shot video-after-swipes 8
+    # Double tap on the right, hold, then a tap for the controls
+    adb shell "input tap $((WIDTH * 3 / 4)) $((HEIGHT / 2)); input tap $((WIDTH * 3 / 4)) $((HEIGHT / 2))"
+    shot video-double-tap 0
+    adb shell input swipe $((WIDTH / 2)) $((HEIGHT / 2)) $((WIDTH / 2)) $((HEIGHT / 2)) 2500 &
+    sleep 1.5
+    shot video-fast 0
+    wait $!
+    adb shell input tap $((WIDTH / 2)) $((HEIGHT * 2 / 5))
+    shot video-controls 1
     # Everything must still be there after a restart
     adb shell am force-stop "$PKG"
     adb shell am start -W -n "$ACTIVITY" > /dev/null
@@ -146,6 +158,19 @@ else
     else
         log "FAIL: filtered pictures are in the gallery"
     fi
+
+    # The update from a zip, up to the question of Android
+    (cd "$(dirname "$APK")" && zip -q /tmp/aaa-detelina.zip "$(basename "$APK")")
+    adb push /tmp/aaa-detelina.zip /sdcard/Download/ > /dev/null
+    adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/aaa-detelina.zip > /dev/null
+    adb shell am force-stop "$PKG"
+    adb shell am start -W -n "$ACTIVITY" > /dev/null
+    tap text 'Opcije' last
+    sleep 1
+    adb shell input swipe $((WIDTH / 2)) $((HEIGHT * 3 / 4)) $((WIDTH / 2)) $((HEIGHT / 4)) 300
+    tap text 'Ažuriraj iz fajla' && shot update-picker 4
+    tap text 'aaa-detelina.zip' && shot update-question 4
+    tap text '^Instaliraj$' && shot update-install 4
 fi
 
 check_crashes "$PKG" || touch "$OUT/failed"

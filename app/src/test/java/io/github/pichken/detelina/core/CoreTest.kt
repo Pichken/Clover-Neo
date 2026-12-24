@@ -121,4 +121,36 @@ class CoreTest {
         assertEquals(-1, firstUnread(listOf(1, 2), null))
         assertEquals(-1, firstUnread(listOf(3, 4), 2))
     }
+
+    @Test fun suggestions() {
+        val post = posts[2]
+        assertEquals(listOf("kpop slika", "kaze", "tajna", "kpop", "slika"), filterSuggestions(post))
+        // Every suggestion has to find the post it came from
+        for (p in posts) for (text in filterSuggestions(p)) {
+            assertTrue(FilterEngine(listOf(Filter(text))).check(p) != null)
+        }
+        val plain = post.copy(name = "Anonymous", html = "this is https://e.org/something 12345678 with", media = null)
+        assertEquals(emptyList<String>(), filterSuggestions(plain))
+        assertEquals(listOf("!abc", "Pera"), filterSuggestions(plain.copy(name = "Pera", trip = "!abc")))
+    }
+
+    @Test fun apks() {
+        val directory = java.nio.file.Files.createTempDirectory("apk").toFile()
+        fun zip(vararg names: String) = java.io.File.createTempFile("test", null, directory).also { file ->
+            java.util.zip.ZipOutputStream(file.outputStream()).use { out ->
+                for (name in names) {
+                    out.putNextEntry(java.util.zip.ZipEntry(name))
+                    out.write(name.toByteArray())
+                }
+            }
+        }
+        val apk = zip("classes.dex", "AndroidManifest.xml", "assets/x.apk")
+        assertEquals(listOf(apk), findApks(apk, directory))
+        val found = findApks(zip("a.txt", "../Detelina.apk"), directory)
+        assertEquals(listOf("../Detelina.apk"), found.map { it.readText() })
+        assertEquals(directory, found[0].parentFile)
+        assertEquals(emptyList<java.io.File>(), findApks(zip("a.txt"), directory))
+        val text = java.io.File(directory, "t").apply { writeText("nije zip") }
+        assertEquals(emptyList<java.io.File>(), findApks(text, directory))
+    }
 }
