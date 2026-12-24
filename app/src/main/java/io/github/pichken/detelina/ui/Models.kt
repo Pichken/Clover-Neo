@@ -47,7 +47,7 @@ sealed class Screen {
     abstract val key: String
 
     /** Where the screen is: 0 in place, 1 swiped or not yet slid in. */
-    var gone by mutableFloatStateOf(1f)
+    var away by mutableFloatStateOf(1f)
 
     /** The screen below can be seen through this one. */
     open val seeThrough get() = false
@@ -289,7 +289,7 @@ class MainModel(application: android.app.Application) : AndroidViewModel(applica
         val top = stack.lastOrNull() as? CatalogScreen ?: return
         if (top.board == board) return
         val other = catalog(board)
-        other.gone = 0f
+        other.away = 0f
         stack.removeAll { it === other }
         stack[stack.lastIndex] = other
     }
@@ -312,7 +312,7 @@ class MainModel(application: android.app.Application) : AndroidViewModel(applica
             if (it !== screen) it.close()
             stack.remove(it)
         }
-        screen.gone = 1f
+        screen.away = 1f
         stack.add(screen)
     }
 

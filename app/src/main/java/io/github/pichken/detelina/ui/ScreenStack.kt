@@ -44,7 +44,7 @@ fun ScreenStack(model: MainModel, look: Look, effects: Boolean) {
 /** For a screen with [above] on top of it: not drawn unless that moves, and not read out loud. */
 private fun Modifier.covered(above: Screen?): Modifier =
     if (above == null) this else clearAndSetSemantics {}.graphicsLayer {
-        alpha = if (above.gone > 0f || above.seeThrough) 1f else 0f
+        alpha = if (above.away > 0f || above.seeThrough) 1f else 0f
     }
 
 @Composable
@@ -53,10 +53,10 @@ private fun Layer(model: MainModel, screen: Screen, above: Screen?, look: Look, 
     val leaving = model.leaving === screen
     LaunchedEffect(leaving) {
         if (leaving) {
-            animate(screen.gone, 1f, animationSpec = tween(180)) { value, _ -> screen.gone = value }
+            animate(screen.away, 1f, animationSpec = tween(180)) { value, _ -> screen.away = value }
             model.pop(screen)
-        } else if (screen.gone > 0f) {
-            animate(screen.gone, 0f, animationSpec = tween(220)) { value, _ -> screen.gone = value }
+        } else if (screen.away > 0f) {
+            animate(screen.away, 0f, animationSpec = tween(220)) { value, _ -> screen.away = value }
         }
     }
 
@@ -72,26 +72,26 @@ private fun Layer(model: MainModel, screen: Screen, above: Screen?, look: Look, 
                 val velocity = VelocityTracker()
                 fun release(back: Boolean) {
                     if (back) model.back() else scope.launch {
-                        animate(screen.gone, 0f) { value, _ -> screen.gone = value }
+                        animate(screen.away, 0f) { value, _ -> screen.away = value }
                     }
                 }
                 detectHorizontalDragGestures(
                     onDragStart = { velocity.resetTracking() },
                     onDragEnd = {
                         val speed = velocity.calculateVelocity().x
-                        val flung = speed > 900.dp.toPx() && screen.gone > 0.03f
-                        release(flung || screen.gone > 0.35f && speed > -300.dp.toPx())
+                        val flung = speed > 900.dp.toPx() && screen.away > 0.03f
+                        release(flung || screen.away > 0.35f && speed > -300.dp.toPx())
                     },
                     onDragCancel = { release(false) },
                 ) { change, amount ->
                     velocity.addPosition(change.uptimeMillis, change.position)
-                    screen.gone = (screen.gone + amount / size.width).coerceIn(0f, 1f)
-                    if (screen.gone > 0f) change.consume()
+                    screen.away = (screen.away + amount / size.width).coerceIn(0f, 1f)
+                    if (screen.away > 0f) change.consume()
                 }
             }
             .covered(above)
             .graphicsLayer {
-                if (screen.seeThrough) alpha = 1f - screen.gone else translationX = screen.gone * size.width
+                if (screen.seeThrough) alpha = 1f - screen.away else translationX = screen.away * size.width
             }
             .background(if (screen.seeThrough) Color.Transparent else MaterialTheme.colorScheme.background)
     ) {
@@ -101,6 +101,7 @@ private fun Layer(model: MainModel, screen: Screen, above: Screen?, look: Look, 
             is CatalogScreen -> CatalogView(model, screen, active)
             is ThreadScreen -> ThreadView(model, screen, active)
             is GalleryScreen -> GalleryView(model, screen, active)
+            else -> Unit
         }
     }
 }
