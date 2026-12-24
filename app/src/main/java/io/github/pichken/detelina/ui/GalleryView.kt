@@ -81,6 +81,7 @@ import coil3.size.Precision
 import io.github.pichken.detelina.R
 import io.github.pichken.detelina.core.Media
 import io.github.pichken.detelina.core.Post
+import io.github.pichken.detelina.data.readable
 import io.github.pichken.detelina.data.saveMedia
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -196,7 +197,7 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, posts: List<Post>, s
                             saveMedia(app, app.api.client, media)
                             app.toast("Sačuvano")
                         } catch (e: java.io.IOException) {
-                            app.toast("Nije sačuvano: ${e.message}")
+                            app.toast("Nije sačuvano: ${e.readable()}")
                         }
                     }
                 }) { Icon(painterResource(R.drawable.ic_download), "Sačuvaj", tint = Color.White) }

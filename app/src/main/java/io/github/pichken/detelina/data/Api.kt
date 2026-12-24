@@ -16,7 +16,17 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+
+/** What to show the user for a failed request. */
+fun IOException.readable(): String = when (this) {
+    is UnknownHostException, is ConnectException -> "Nema interneta"
+    is SocketTimeoutException -> "Server ne odgovara"
+    else -> message ?: "Nešto nije u redu sa vezom"
+}
 
 class NotFoundException : IOException("Ne postoji više")
 

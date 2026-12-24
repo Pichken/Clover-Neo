@@ -20,6 +20,7 @@ import io.github.pichken.detelina.core.Watched
 import io.github.pichken.detelina.core.buildItems
 import io.github.pichken.detelina.core.galleryPosts
 import io.github.pichken.detelina.data.NotFoundException
+import io.github.pichken.detelina.data.readable
 import io.github.pichken.detelina.data.refreshWatched
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,7 +82,7 @@ abstract class PostsScreen(protected val app: DetelinaApp, scope: CoroutineScope
                 gone = true
                 error = "Thread je obrisan ili je istekao"
             } catch (e: IOException) {
-                error = e.message ?: "Nema veze sa serverom"
+                error = e.readable()
             } finally {
                 loading = false
             }
@@ -179,6 +180,7 @@ class MainModel(application: android.app.Application) : AndroidViewModel(applica
     var tab by mutableStateOf(Tab.BOARDS)
     val stack = mutableStateListOf<Screen>()
     var crash = app.takeCrash()
+    private var boardsJob: Job? = null
 
     var boards by mutableStateOf<List<Board>>(emptyList())
         private set
@@ -192,12 +194,19 @@ class MainModel(application: android.app.Application) : AndroidViewModel(applica
     }
 
     fun loadBoards() {
+        boardsJob?.cancel()
         boardsError = null
-        viewModelScope.launch {
-            try {
-                boards = app.api.boards()
-            } catch (e: IOException) {
-                boardsError = e.message ?: "Nema veze sa serverom"
+        boardsJob = viewModelScope.launch {
+            // Keeps trying, so the boards show up by themselves once there is a connection
+            while (boards.isEmpty()) {
+                try {
+                    boards = app.api.boards()
+                    boardsError = null
+                } catch (e: IOException) {
+                    boardsError = e.readable()
+                    delay(5000)
+                    app.foreground.first { it }
+                }
             }
         }
     }

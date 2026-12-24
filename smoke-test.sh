@@ -20,6 +20,12 @@ shot start 8
 if ! alive; then
     log "FAIL: the app does not start"
 else
+    # The network of the emulator can be late
+    for _ in $(seq 12); do
+        dump
+        python3 "$HERE/ui.py" "$OUT/current.xml" text '^/3/$' > /dev/null && break
+        sleep 3
+    done
     tap text 'Filteri' last && shot filters
     tap text 'Praćeno' last && shot watched
     tap text 'Opcije' last && shot settings
@@ -56,10 +62,10 @@ else
         sleep 1
     done
     shot video-after-swipes 8
-    back; back; back
-    adb shell am start -n "$ACTIVITY" > /dev/null
-    sleep 2
-    back
+    # Everything must still be there after a restart
+    adb shell am force-stop "$PKG"
+    adb shell am start -W -n "$ACTIVITY" > /dev/null
+    sleep 4
     tap text 'Praćeno' last && shot watched-thread 5
 
     # A dot is in every file name, so only the picture of the first post may be left
