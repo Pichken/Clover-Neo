@@ -1,0 +1,545 @@
+name: Build Pichken version
+
+# Applies the changes below to Clover Neo and builds the dev APK.
+# Actions -> Build Pichken version -> Run workflow, the APK is in the run's artifact.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The version the changes were made for
+          ref: ab2216639b68ebf49b6cd5979b4e83325b713bd4
+
+      - name: Apply the changes
+        run: |
+          cat > "$RUNNER_TEMP/changes.patch" <<'PATCH_END'
+          diff --git a/Clover/app/src/main/java/org/floens/chan/core/presenter/ThreadPresenter.java b/Clover/app/src/main/java/org/floens/chan/core/presenter/ThreadPresenter.java
+          index 954c307..062cb09 100644
+          --- a/Clover/app/src/main/java/org/floens/chan/core/presenter/ThreadPresenter.java
+          +++ b/Clover/app/src/main/java/org/floens/chan/core/presenter/ThreadPresenter.java
+          @@ -274,7 +274,7 @@ public class ThreadPresenter implements
+                   int index = 0;
+                   for (int i = 0; i < posts.size(); i++) {
+                       Post item = posts.get(i);
+          -            if (!item.images.isEmpty()) {
+          +            if (!item.filterStub && !item.images.isEmpty()) {
+                           images.addAll(item.images);
+                       }
+                       if (i == displayPosition) {
+          @@ -479,6 +479,11 @@ public class ThreadPresenter implements
+                   for (int i = 0; i < posts.size(); i++) {
+                       Post item = posts.get(i);
+           
+          +            // Skip posts hidden behind a filter stub, unless its own image was clicked (reply popup)
+          +            if (item.filterStub && item.no != post.no) {
+          +                continue;
+          +            }
+          +
+                       if (!item.images.isEmpty()) {
+                           for (int j = 0; j < item.images.size(); j++) {
+                               PostImage image = item.images.get(j);
+          diff --git a/Clover/app/src/main/java/org/floens/chan/core/update/ApkFinder.java b/Clover/app/src/main/java/org/floens/chan/core/update/ApkFinder.java
+          new file mode 100644
+          index 0000000..b163c91
+          --- /dev/null
+          +++ b/Clover/app/src/main/java/org/floens/chan/core/update/ApkFinder.java
+          @@ -0,0 +1,75 @@
+          +/*
+          + * Clover - 4chan browser https://github.com/Floens/Clover/
+          + * Copyright (C) 2014  Floens
+          + *
+          + * This program is free software: you can redistribute it and/or modify
+          + * it under the terms of the GNU General Public License as published by
+          + * the Free Software Foundation, either version 3 of the License, or
+          + * (at your option) any later version.
+          + *
+          + * This program is distributed in the hope that it will be useful,
+          + * but WITHOUT ANY WARRANTY; without even the implied warranty of
+          + * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+          + * GNU General Public License for more details.
+          + *
+          + * You should have received a copy of the GNU General Public License
+          + * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+          + */
+          +package org.floens.chan.core.update;
+          +
+          +import org.floens.chan.utils.IOUtils;
+          +
+          +import java.io.File;
+          +import java.io.FileOutputStream;
+          +import java.io.IOException;
+          +import java.io.InputStream;
+          +import java.io.OutputStream;
+          +import java.util.ArrayList;
+          +import java.util.Enumeration;
+          +import java.util.List;
+          +import java.util.zip.ZipEntry;
+          +import java.util.zip.ZipException;
+          +import java.util.zip.ZipFile;
+          +
+          +/**
+          + * Finds the APKs in a file the user picked: either an APK itself, or a zip with APKs in it like
+          + * the artifacts that GitHub Actions makes.
+          + */
+          +public class ApkFinder {
+          +    private static final String MANIFEST = "AndroidManifest.xml";
+          +
+          +    /**
+          +     * @param picked    the picked file
+          +     * @param directory existing directory to extract APKs to
+          +     * @return the APK files, empty if there are none
+          +     * @throws IOException if reading or writing failed
+          +     */
+          +    public static List<File> find(File picked, File directory) throws IOException {
+          +        List<File> apks = new ArrayList<>();
+          +        try (ZipFile zip = new ZipFile(picked)) {
+          +            if (zip.getEntry(MANIFEST) != null) {
+          +                // The picked file is an APK
+          +                apks.add(picked);
+          +                return apks;
+          +            }
+          +
+          +            Enumeration<? extends ZipEntry> entries = zip.entries();
+          +            while (entries.hasMoreElements()) {
+          +                ZipEntry entry = entries.nextElement();
+          +                if (!entry.isDirectory() && entry.getName().endsWith(".apk")) {
+          +                    // Don't use the name from the zip, it could point outside of the directory
+          +                    File apk = new File(directory, "extracted-" + apks.size() + ".apk");
+          +                    try (InputStream in = zip.getInputStream(entry);
+          +                         OutputStream out = new FileOutputStream(apk)) {
+          +                        IOUtils.copy(in, out);
+          +                    }
+          +                    apks.add(apk);
+          +                }
+          +            }
+          +        } catch (ZipException e) {
+          +            // Not a zip, so not an APK either
+          +            return new ArrayList<>();
+          +        }
+          +        return apks;
+          +    }
+          +}
+          diff --git a/Clover/app/src/main/java/org/floens/chan/ui/controller/DeveloperSettingsController.java b/Clover/app/src/main/java/org/floens/chan/ui/controller/DeveloperSettingsController.java
+          index fcbc7fa..425cb13 100644
+          --- a/Clover/app/src/main/java/org/floens/chan/ui/controller/DeveloperSettingsController.java
+          +++ b/Clover/app/src/main/java/org/floens/chan/ui/controller/DeveloperSettingsController.java
+          @@ -27,6 +27,7 @@ import android.widget.TextView;
+           import org.floens.chan.R;
+           import org.floens.chan.controller.Controller;
+           import org.floens.chan.core.database.DatabaseManager;
+          +import org.floens.chan.ui.helper.ApkUpdateHelper;
+           
+           import javax.inject.Inject;
+           
+          @@ -66,6 +67,12 @@ public class DeveloperSettingsController extends Controller {
+           
+                   wrapper.addView(logsButton);
+           
+          +        Button updateFileButton = new Button(context);
+          +        updateFileButton.setOnClickListener(v -> new ApkUpdateHelper(context).start());
+          +        updateFileButton.setText(R.string.settings_update_file);
+          +
+          +        wrapper.addView(updateFileButton);
+          +
+                   Button crashButton = new Button(context);
+           
+                   crashButton.setOnClickListener(new View.OnClickListener() {
+          diff --git a/Clover/app/src/main/java/org/floens/chan/ui/controller/PostRepliesController.java b/Clover/app/src/main/java/org/floens/chan/ui/controller/PostRepliesController.java
+          index 96ee53e..a9292fb 100644
+          --- a/Clover/app/src/main/java/org/floens/chan/ui/controller/PostRepliesController.java
+          +++ b/Clover/app/src/main/java/org/floens/chan/ui/controller/PostRepliesController.java
+          @@ -140,7 +140,11 @@ public class PostRepliesController extends Controller {
+           
+                               if (!post.images.isEmpty()) {
+                                   for (int j = 0; j < post.images.size(); j++) {
+          -                            thumbnails.add(postView.getThumbnailView(post.images.get(j)));
+          +                            // Null for filter stubs and in text only mode
+          +                            ThumbnailView thumbnail = postView.getThumbnailView(post.images.get(j));
+          +                            if (thumbnail != null) {
+          +                                thumbnails.add(thumbnail);
+          +                            }
+                                   }
+                               }
+                           }
+          diff --git a/Clover/app/src/main/java/org/floens/chan/ui/helper/ApkUpdateHelper.java b/Clover/app/src/main/java/org/floens/chan/ui/helper/ApkUpdateHelper.java
+          new file mode 100644
+          index 0000000..5856d04
+          --- /dev/null
+          +++ b/Clover/app/src/main/java/org/floens/chan/ui/helper/ApkUpdateHelper.java
+          @@ -0,0 +1,205 @@
+          +/*
+          + * Clover - 4chan browser https://github.com/Floens/Clover/
+          + * Copyright (C) 2014  Floens
+          + *
+          + * This program is free software: you can redistribute it and/or modify
+          + * it under the terms of the GNU General Public License as published by
+          + * the Free Software Foundation, either version 3 of the License, or
+          + * (at your option) any later version.
+          + *
+          + * This program is distributed in the hope that it will be useful,
+          + * but WITHOUT ANY WARRANTY; without even the implied warranty of
+          + * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+          + * GNU General Public License for more details.
+          + *
+          + * You should have received a copy of the GNU General Public License
+          + * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+          + */
+          +package org.floens.chan.ui.helper;
+          +
+          +import android.app.Activity;
+          +import android.app.ProgressDialog;
+          +import android.content.Context;
+          +import android.content.Intent;
+          +import android.content.pm.PackageInfo;
+          +import android.content.pm.PackageManager;
+          +import android.content.pm.Signature;
+          +import android.net.Uri;
+          +
+          +import androidx.appcompat.app.AlertDialog;
+          +import androidx.core.content.pm.PackageInfoCompat;
+          +
+          +import org.floens.chan.R;
+          +import org.floens.chan.core.update.ApkFinder;
+          +import org.floens.chan.ui.activity.ActivityResultHelper;
+          +import org.floens.chan.ui.activity.StartActivity;
+          +import org.floens.chan.utils.BackgroundUtils;
+          +import org.floens.chan.utils.IOUtils;
+          +import org.floens.chan.utils.Logger;
+          +
+          +import java.io.File;
+          +import java.io.FileNotFoundException;
+          +import java.io.FileOutputStream;
+          +import java.io.IOException;
+          +import java.io.InputStream;
+          +import java.io.OutputStream;
+          +import java.util.Arrays;
+          +import java.util.HashSet;
+          +import java.util.concurrent.ExecutorService;
+          +import java.util.concurrent.Executors;
+          +
+          +import javax.inject.Inject;
+          +
+          +import static org.floens.chan.Chan.inject;
+          +
+          +/**
+          + * Lets the user pick an APK of this app, or a zip with one in it, and installs it as an update.
+          + */
+          +public class ApkUpdateHelper {
+          +    private static final String TAG = "ApkUpdateHelper";
+          +
+          +    // Also defined in file_paths.xml
+          +    private static final String DIRECTORY = "apkupdate";
+          +
+          +    @Inject
+          +    ActivityResultHelper resultHelper;
+          +
+          +    private final Context context;
+          +
+          +    public ApkUpdateHelper(Context context) {
+          +        this.context = context;
+          +        inject(this);
+          +    }
+          +
+          +    public void start() {
+          +        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+          +        intent.addCategory(Intent.CATEGORY_OPENABLE);
+          +        // File managers don't agree on the MIME type of an APK
+          +        intent.setType("*/*");
+          +
+          +        resultHelper.getResultFromIntent(intent, (resultCode, result) -> {
+          +            if (resultCode == Activity.RESULT_OK && result != null && result.getData() != null) {
+          +                read(result.getData());
+          +            }
+          +        });
+          +    }
+          +
+          +    private void read(Uri uri) {
+          +        ProgressDialog progress = ProgressDialog.show(context, null,
+          +                context.getString(R.string.update_file_reading), true, false);
+          +
+          +        ExecutorService executor = Executors.newSingleThreadExecutor();
+          +        BackgroundUtils.runWithExecutor(executor, () -> {
+          +            try {
+          +                return check(uri);
+          +            } catch (Exception e) {
+          +                Logger.e(TAG, "Failed to read the picked update", e);
+          +                return new Result(R.string.update_file_failed);
+          +            }
+          +        }, result -> {
+          +            progress.dismiss();
+          +            if (result.apk != null) {
+          +                confirm(result);
+          +            } else {
+          +                showError(result.error);
+          +            }
+          +        });
+          +        executor.shutdown();
+          +    }
+          +
+          +    private Result check(Uri uri) throws IOException, PackageManager.NameNotFoundException {
+          +        File directory = new File(context.getCacheDir(), DIRECTORY);
+          +        if (!directory.isDirectory() && !directory.mkdirs()) {
+          +            throw new IOException("Could not create " + directory);
+          +        }
+          +
+          +        // Remove the previous update
+          +        File[] old = directory.listFiles();
+          +        if (old != null) {
+          +            for (File file : old) {
+          +                file.delete();
+          +            }
+          +        }
+          +
+          +        File picked = new File(directory, "picked.apk");
+          +        try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+          +            if (in == null) {
+          +                throw new FileNotFoundException(uri.toString());
+          +            }
+          +            try (OutputStream out = new FileOutputStream(picked)) {
+          +                IOUtils.copy(in, out);
+          +            }
+          +        }
+          +
+          +        PackageManager pm = context.getPackageManager();
+          +        PackageInfo current = pm.getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNATURES);
+          +
+          +        int error = R.string.update_file_no_apk;
+          +        for (File apk : ApkFinder.find(picked, directory)) {
+          +            PackageInfo info = pm.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNATURES);
+          +            if (info == null) {
+          +                continue;
+          +            }
+          +
+          +            if (!current.packageName.equals(info.packageName)) {
+          +                error = R.string.update_file_other_app;
+          +                continue;
+          +            }
+          +
+          +            // Android refuses these too, but doesn't explain why
+          +            if (!sameSignatures(current.signatures, info.signatures)) {
+          +                return new Result(R.string.update_file_other_key);
+          +            }
+          +            if (PackageInfoCompat.getLongVersionCode(info) < PackageInfoCompat.getLongVersionCode(current)) {
+          +                return new Result(R.string.update_file_older);
+          +            }
+          +            return new Result(apk, current.versionName, info.versionName);
+          +        }
+          +        return new Result(error);
+          +    }
+          +
+          +    private static boolean sameSignatures(Signature[] current, Signature[] update) {
+          +        // If the signatures can't be read, leave the check to the installer
+          +        return current == null || update == null || update.length == 0 ||
+          +                new HashSet<>(Arrays.asList(current)).equals(new HashSet<>(Arrays.asList(update)));
+          +    }
+          +
+          +    private void confirm(Result result) {
+          +        new AlertDialog.Builder(context)
+          +                .setTitle(R.string.update_file_confirm_title)
+          +                .setMessage(context.getString(R.string.update_file_confirm, result.currentVersion, result.newVersion))
+          +                .setNegativeButton(R.string.cancel, null)
+          +                .setPositiveButton(R.string.update_install,
+          +                        (dialog, which) -> ((StartActivity) context).getVersionHandler().installApk(result.apk))
+          +                .show();
+          +    }
+          +
+          +    private void showError(int message) {
+          +        new AlertDialog.Builder(context)
+          +                .setTitle(R.string.update_file_error_title)
+          +                .setMessage(message)
+          +                .setPositiveButton(R.string.ok, null)
+          +                .show();
+          +    }
+          +
+          +    private static class Result {
+          +        private final File apk;
+          +        private final String currentVersion;
+          +        private final String newVersion;
+          +        private final int error;
+          +
+          +        private Result(File apk, String currentVersion, String newVersion) {
+          +            this.apk = apk;
+          +            this.currentVersion = currentVersion;
+          +            this.newVersion = newVersion;
+          +            this.error = 0;
+          +        }
+          +
+          +        private Result(int error) {
+          +            this.apk = null;
+          +            this.currentVersion = null;
+          +            this.newVersion = null;
+          +            this.error = error;
+          +        }
+          +    }
+          +}
+          diff --git a/Clover/app/src/main/java/org/floens/chan/ui/helper/VersionHandler.java b/Clover/app/src/main/java/org/floens/chan/ui/helper/VersionHandler.java
+          index ceb8d40..a62f2c5 100644
+          --- a/Clover/app/src/main/java/org/floens/chan/ui/helper/VersionHandler.java
+          +++ b/Clover/app/src/main/java/org/floens/chan/ui/helper/VersionHandler.java
+          @@ -128,6 +128,13 @@ public class VersionHandler implements UpdateManager.UpdateCallback {
+                   updateManager.runUpdateApi(true);
+               }
+           
+          +    /**
+          +     * Install an APK that's in a directory of file_paths.xml.
+          +     */
+          +    public void installApk(File apk) {
+          +        updateManager.retry(new UpdateManager.Install(apk));
+          +    }
+          +
+               @Override
+               public void onManualCheckNone() {
+                   new AlertDialog.Builder(context)
+          diff --git a/Clover/app/src/main/java/org/floens/chan/ui/layout/ThreadListLayout.java b/Clover/app/src/main/java/org/floens/chan/ui/layout/ThreadListLayout.java
+          index 609700c..5f5180b 100644
+          --- a/Clover/app/src/main/java/org/floens/chan/ui/layout/ThreadListLayout.java
+          +++ b/Clover/app/src/main/java/org/floens/chan/ui/layout/ThreadListLayout.java
+          @@ -477,7 +477,11 @@ public class ThreadListLayout extends FrameLayout implements ReplyLayout.ReplyLa
+           
+                           if (!post.images.isEmpty()) {
+                               for (PostImage image : post.images) {
+          -                        thumbnails.add(postView.getThumbnailView(image));
+          +                        // Null for filter stubs and in text only mode
+          +                        ThumbnailView thumbnail = postView.getThumbnailView(image);
+          +                        if (thumbnail != null) {
+          +                            thumbnails.add(thumbnail);
+          +                        }
+                               }
+                           }
+                       }
+          diff --git a/Clover/app/src/main/res/values/strings.xml b/Clover/app/src/main/res/values/strings.xml
+          index 7572fae..46c5297 100644
+          --- a/Clover/app/src/main/res/values/strings.xml
+          +++ b/Clover/app/src/main/res/values/strings.xml
+          @@ -38,6 +38,15 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
+               <string name="update_retry_title">Retry update</string>
+               <string name="update_retry">Clover was not updated yet. Tap \"retry\" to retry the install.</string>
+               <string name="update_retry_button">retry</string>
+          +    <string name="update_file_reading">Reading update…</string>
+          +    <string name="update_file_confirm_title">Install this update?</string>
+          +    <string name="update_file_confirm">Installed: %1$s\nUpdate: %2$s\n\nOnly install files that you built yourself or trust.</string>
+          +    <string name="update_file_error_title">Can\'t install this file</string>
+          +    <string name="update_file_failed">The file could not be read.</string>
+          +    <string name="update_file_no_apk">There is no APK in this file.</string>
+          +    <string name="update_file_other_app">The APK is of another app or another build type. A dev build can only be updated with a dev build.</string>
+          +    <string name="update_file_other_key">The APK is signed with a different key than the installed app.</string>
+          +    <string name="update_file_older">The APK is older than the installed version.</string>
+           
+           
+               <plurals name="minutes">
+          @@ -667,6 +676,7 @@ Tap the toolbar menu to change its color."
+           
+               <!-- Developer settings -->
+               <string name="settings_open_logs">View logs</string>
+          +    <string name="settings_update_file">Install update from file</string>
+               <string name="settings_logs_screen">Logs</string>
+               <string name="settings_logs_copy">Copy</string>
+               <string name="settings_logs_copied_to_clipboard">Copied to clipboard</string>
+          diff --git a/Clover/app/src/main/res/xml/file_paths.xml b/Clover/app/src/main/res/xml/file_paths.xml
+          index 079a8c6..deb79b2 100644
+          --- a/Clover/app/src/main/res/xml/file_paths.xml
+          +++ b/Clover/app/src/main/res/xml/file_paths.xml
+          @@ -9,6 +9,11 @@
+                   name="exfc"
+                   path="filecache/" />
+           
+          +    <!-- Updates installed from a file, see ApkUpdateHelper -->
+          +    <cache-path
+          +        name="apkupdate"
+          +        path="apkupdate/" />
+          +
+               <!-- Media of threads saved for offline viewing, see OfflineStore -->
+               <files-path
+                   name="offline"
+          diff --git a/Clover/app/src/test/java/org/floens/chan/core/update/ApkFinderTest.java b/Clover/app/src/test/java/org/floens/chan/core/update/ApkFinderTest.java
+          new file mode 100644
+          index 0000000..05d9ea5
+          --- /dev/null
+          +++ b/Clover/app/src/test/java/org/floens/chan/core/update/ApkFinderTest.java
+          @@ -0,0 +1,60 @@
+          +package org.floens.chan.core.update;
+          +
+          +import org.junit.Rule;
+          +import org.junit.Test;
+          +import org.junit.rules.TemporaryFolder;
+          +
+          +import java.io.File;
+          +import java.io.FileOutputStream;
+          +import java.io.IOException;
+          +import java.nio.file.Files;
+          +import java.util.Collections;
+          +import java.util.List;
+          +import java.util.zip.ZipEntry;
+          +import java.util.zip.ZipOutputStream;
+          +
+          +import static org.junit.Assert.assertArrayEquals;
+          +import static org.junit.Assert.assertEquals;
+          +
+          +public class ApkFinderTest {
+          +    @Rule
+          +    public TemporaryFolder folder = new TemporaryFolder();
+          +
+          +    @Test
+          +    public void apk() throws IOException {
+          +        File picked = zip("classes.dex", "assets/other.apk", "AndroidManifest.xml");
+          +        assertEquals(Collections.singletonList(picked), ApkFinder.find(picked, folder.getRoot()));
+          +    }
+          +
+          +    @Test
+          +    public void zipWithApks() throws IOException {
+          +        File picked = zip("CloverNeo-a.apk", "readme.txt", "../CloverNeo-dev-a.apk");
+          +        List<File> apks = ApkFinder.find(picked, folder.getRoot());
+          +        assertEquals(2, apks.size());
+          +        assertArrayEquals("CloverNeo-a.apk".getBytes(), Files.readAllBytes(apks.get(0).toPath()));
+          +        assertArrayEquals("../CloverNeo-dev-a.apk".getBytes(), Files.readAllBytes(apks.get(1).toPath()));
+          +        assertEquals(folder.getRoot(), apks.get(1).getParentFile());
+          +    }
+          +
+          +    @Test
+          +    public void nothing() throws IOException {
+          +        assertEquals(0, ApkFinder.find(zip("readme.txt"), folder.getRoot()).size());
+          +
+          +        File text = folder.newFile("text");
+          +        Files.write(text.toPath(), "not a zip".getBytes());
+          +        assertEquals(0, ApkFinder.find(text, folder.getRoot()).size());
+          +    }
+          +
+          +    // Every entry has its own name as content
+          +    private File zip(String... names) throws IOException {
+          +        File file = folder.newFile();
+          +        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(file))) {
+          +            for (String name : names) {
+          +                out.putNextEntry(new ZipEntry(name));
+          +                out.write(name.getBytes());
+          +                out.closeEntry();
+          +            }
+          +        }
+          +        return file;
+          +    }
+          +}
+          PATCH_END
+          git apply "$RUNNER_TEMP/changes.patch"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Build the APK
+        working-directory: Clover
+        run: ./gradlew assembleDevDebug --console plain
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CloverNeo-Pichken
+          path: Clover/app/build/outputs/apk/dev/debug/app-dev-debug.apk
