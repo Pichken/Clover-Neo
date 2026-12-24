@@ -94,7 +94,7 @@ fun ThreadView(model: MainModel, screen: ThreadScreen) {
             is Link.Quote -> {
                 val here = link.threadNo == null || (link.threadNo == screen.no && (link.board ?: screen.board) == screen.board)
                 when {
-                    !here -> model.openThread(ThreadRef(link.board ?: screen.board, link.threadNo ?: link.no, link.no))
+                    !here -> model.openThread(ThreadRef(link.board ?: screen.board, link.threadNo, link.no))
                     screen.items.any { it.post.no == link.no } -> screen.popups.add(listOf(link.no))
                     else -> context.toast("Post je obrisan ili filtriran")
                 }
