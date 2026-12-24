@@ -38,7 +38,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -151,7 +151,9 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
     val context = LocalContext.current
     val muted by app.store.muted.flow.collectAsState()
     val pager = rememberPagerState(start) { posts.size }
+    // Only the controls of a video hide the bar
     var bars by remember { mutableStateOf(true) }
+    var info by remember { mutableStateOf(false) }
     val current = posts[pager.currentPage.coerceIn(posts.indices)]
     val media = current.media ?: return
 
@@ -195,12 +197,12 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
                 if (item.isVideo) {
                     VideoPage(app, item, active && page == pager.settledPage, muted, onBars = { bars = it })
                 } else {
-                    ImagePage(item, page == pager.settledPage) { bars = !bars }
+                    ImagePage(item, page == pager.settledPage, onTap = { close() }, onLongPress = { info = true })
                 }
             }
         }
 
-        if (bars && pulled == 0f) {
+        if ((bars || !media.isVideo) && pulled == 0f) {
             Row(
                 Modifier.fillMaxWidth().background(Color(0x99000000)).displayCutoutPadding().padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -229,7 +231,7 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
                         )
                     }
                 }
-                IconButton({ context.shareText(media.url) }) { Icon(Icons.Default.Share, "Podeli", tint = Color.White) }
+                IconButton({ info = true }) { Icon(Icons.Default.Info, "O fajlu", tint = Color.White) }
                 IconButton({
                     // Not the scope of the screen, saving continues after leaving it
                     app.scope.launch {
@@ -244,6 +246,8 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
             }
         }
     }
+
+    if (info) FileInfo(current, app.api.site.webUrl(current.board, current.threadNo, current.no)) { info = false }
 }
 
 /** Hides the bars of the phone, and always brings them back when leaving. */
@@ -262,7 +266,7 @@ private fun FullScreen() {
 private const val MAX_ZOOM = 8f
 
 @Composable
-private fun ImagePage(media: Media, active: Boolean, onTap: () -> Unit) {
+private fun ImagePage(media: Media, active: Boolean, onTap: () -> Unit, onLongPress: () -> Unit) {
     val context = LocalContext.current
     var size by remember { mutableStateOf(IntSize.Zero) }
     var scale by remember { mutableFloatStateOf(1f) }
@@ -295,7 +299,9 @@ private fun ImagePage(media: Media, active: Boolean, onTap: () -> Unit) {
         Modifier.fillMaxSize().onSizeChanged { size = it }
             .pointerInput(Unit) {
                 detectTapGestures(
-                    onTap = { onTap() },
+                    // Out of the zoom first, then back
+                    onTap = { if (scale > 1f) zoom(1f, it, Offset.Zero) else onTap() },
+                    onLongPress = { onLongPress() },
                     onDoubleTap = { if (scale > 1f) zoom(1f, it, Offset.Zero) else zoom(3f, it, Offset.Zero) },
                 )
             }

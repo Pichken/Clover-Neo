@@ -79,6 +79,22 @@ else
     shot image 6
     adb shell input swipe $((WIDTH * 9 / 10)) $((HEIGHT / 2)) $((WIDTH / 10)) $((HEIGHT / 2)) 200
     shot image-next 5
+    tap content-desc '^O fajlu$' && shot file-info 2
+    if python3 "$HERE/ui.py" "$OUT/current.xml" text '^Dimenzije$' > /dev/null; then
+        log "the file info shows"
+    else
+        log "FAIL: no file info"
+    fi
+    back; sleep 1
+    adb shell input tap $((WIDTH / 2)) $((HEIGHT / 2))
+    shot tapped-image 2
+    if python3 "$HERE/ui.py" "$OUT/current.xml" text '^Galerija · ' > /dev/null; then
+        log "a tap on the image goes back"
+    else
+        log "FAIL: a tap on the image does not go back"
+    fi
+    adb shell input tap $((WIDTH / 6)) $((HEIGHT / 5))
+    sleep 3
     adb shell input swipe $((WIDTH / 2)) $((HEIGHT / 3)) $((WIDTH / 2)) $((HEIGHT * 4 / 5)) 300
     shot swiped-down
     if python3 "$HERE/ui.py" "$OUT/current.xml" text '^Galerija · ' > /dev/null; then
