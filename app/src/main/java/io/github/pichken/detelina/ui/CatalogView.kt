@@ -336,12 +336,19 @@ private fun ThreadRow(item: Item, onOpen: () -> Unit, onMedia: () -> Unit) {
     val post = item.post
     val colors = MaterialTheme.colorScheme
     Row(
-        threadModifier(item, 0.dp, onOpen).bottomLine(colors.outlineVariant).padding(12.dp),
-        Arrangement.spacedBy(12.dp),
+        threadModifier(item, 0.dp, onOpen).bottomLine(colors.outlineVariant)
     ) {
-        post.media?.let { Thumbnail(it, Modifier.size(72.dp).clip(RoundedCornerShape(6.dp)), onMedia) }
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) { ThreadText(post, 4) }
-        Column(horizontalAlignment = Alignment.End) {
+        post.media?.let {
+            // The space around the picture opens the file too, so that a tap is hard to miss
+            Box(Modifier.clickable(onClickLabel = "Otvori fajl", onClick = onMedia).padding(12.dp)) {
+                Thumbnail(it, Modifier.size(72.dp).clip(RoundedCornerShape(6.dp)), onMedia)
+            }
+        }
+        Column(
+            Modifier.weight(1f).padding(top = 12.dp, bottom = 12.dp, start = if (post.media == null) 12.dp else 0.dp),
+            Arrangement.spacedBy(2.dp)
+        ) { ThreadText(post, 4) }
+        Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.End) {
             Text("${post.replies}", fontWeight = FontWeight.Bold, color = colors.primary, style = MaterialTheme.typography.bodyMedium)
             Text("${post.images} sl.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             Text(

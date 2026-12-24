@@ -37,6 +37,7 @@ else
     type_into class 'EditText$' po
     shot search
     tap text '^/po/' && shot catalog 7
+    if adb shell dumpsys input_method | grep -q 'mInputShown=true'; then log "FAIL: the keyboard stays open"; fi
     tap content-desc '^Dodaj tab$'
     tap text '^Prikaz: ' && shot view-menu
     tap text '^Mreža$' && shot catalog-grid 4
@@ -44,7 +45,7 @@ else
     tap text '^Prikaz: ' && tap text '^Lista$' && sleep 2
 
     # The picture in the list opens the file, not the thread
-    adb shell input tap $((WIDTH / 9)) $((HEIGHT * 4 / 10))
+    adb shell input tap $((WIDTH / 9)) $((HEIGHT * 46 / 100))
     shot catalog-media 5
     if python3 "$HERE/ui.py" "$OUT/current.xml" text '^Thread$' > /dev/null; then
         log "a picture in the board opens the file"

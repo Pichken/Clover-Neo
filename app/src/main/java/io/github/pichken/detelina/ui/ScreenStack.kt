@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -30,6 +31,10 @@ fun ScreenStack(model: MainModel, look: Look, effects: Boolean) {
     val stack = model.stack
     val top = stack.lastOrNull()
     BackHandler(enabled = top != null) { model.back() }
+
+    // The screen below stays alive, so its text field would keep the keyboard open
+    val focus = LocalFocusManager.current
+    LaunchedEffect(top?.key) { focus.clearFocus() }
 
     Box(Modifier.fillMaxSize()) {
         if (stack.size <= 1) {
