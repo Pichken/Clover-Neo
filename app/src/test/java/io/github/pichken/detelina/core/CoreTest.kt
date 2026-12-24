@@ -131,6 +131,10 @@ class CoreTest {
         }
         val plain = post.copy(name = "Anonymous", html = "this is https://e.org/something 12345678 with", media = null)
         assertEquals(emptyList<String>(), filterSuggestions(plain))
+        for (name in listOf("63806e75b1570926e52054d5a6af9c1b.jpg", "IMG_20260107_165604165.jpg", "1771850891466822.png")) {
+            assertEquals(emptyList<String>(), filterSuggestions(plain.copy(media = post.media!!.copy(name = name))))
+        }
+        assertEquals("windows 95", filterSuggestions(plain.copy(media = post.media!!.copy(name = "windows 95.png")))[0])
         assertEquals(listOf("!abc", "Pera"), filterSuggestions(plain.copy(name = "Pera", trip = "!abc")))
     }
 
