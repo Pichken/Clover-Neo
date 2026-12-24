@@ -4,6 +4,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -20,20 +21,22 @@ import io.github.pichken.detelina.core.ThreadRef
 import io.github.pichken.detelina.core.Watched
 import io.github.pichken.detelina.core.buildItems
 import io.github.pichken.detelina.core.galleryPosts
+import io.github.pichken.detelina.core.search
+import io.github.pichken.detelina.core.sorted
 import io.github.pichken.detelina.core.withRead
 import io.github.pichken.detelina.data.NotFoundException
 import io.github.pichken.detelina.data.readable
 import io.github.pichken.detelina.data.refreshWatched
 import io.github.pichken.detelina.data.threadKey
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.IOException
 
 enum class CatalogLook(val label: String) { GRID("Mreža"), LIST("Lista"), WALL("Zid slika") }
 
@@ -42,6 +45,13 @@ enum class Tab { BOARDS, WATCHED, FILTERS, SETTINGS }
 /** A screen on top of the tabs. It holds its own data, so going back shows what was there before. */
 sealed class Screen {
     abstract val key: String
+
+    /** Where the screen is: 0 in place, 1 swiped or not yet slid in. */
+    var gone by mutableFloatStateOf(1f)
+
+    /** The screen below can be seen through this one. */
+    open val seeThrough get() = false
+
     open fun close() {}
 }
 
@@ -64,6 +74,13 @@ abstract class PostsScreen(protected val app: DetelinaApp, scope: CoroutineScope
     /** Filtered posts that the user tapped to see anyway. */
     var revealed by mutableStateOf<Set<Long>>(emptySet())
 
+    /** The posts with files, in the order of the list. */
+    abstract val gallery: List<Post>
+
+    /** Scrolls to a post if it isn't on the screen, for the viewer on top of the list. */
+    abstract fun follow(no: Long)
+
+    protected var loadedAt = 0L
     protected abstract suspend fun fetch(): List<Post>
     protected open fun loaded(posts: List<Post>) {}
 
@@ -79,6 +96,7 @@ abstract class PostsScreen(protected val app: DetelinaApp, scope: CoroutineScope
             try {
                 val new = fetch()
                 posts = new
+                loadedAt = System.currentTimeMillis()
                 filter(new, app.store.filters.value)
                 error = null
                 gone = false
@@ -106,8 +124,24 @@ class CatalogScreen(app: DetelinaApp, scope: CoroutineScope, val board: String) 
     val grid = LazyStaggeredGridState()
     var query by mutableStateOf<String?>(null)
 
+    var scrollTo by mutableStateOf<Long?>(null)
+
     init {
         start()
+    }
+
+    /** What the list shows, with the order and the search. */
+    fun shown() = items.sorted(app.store.sort.value).search(query.orEmpty())
+
+    override val gallery get() = galleryPosts(shown(), revealed)
+
+    override fun follow(no: Long) {
+        if (grid.layoutInfo.visibleItemsInfo.none { it.key == no }) scrollTo = no
+    }
+
+    /** For coming back to a tab. */
+    fun loadIfOld() {
+        if (System.currentTimeMillis() - loadedAt > 120_000) load()
     }
 
     override suspend fun fetch() = app.api.catalog(board)
@@ -136,7 +170,11 @@ class ThreadScreen(
     /** Posts opened by tapping quotes and replies, the last one is shown. */
     val popups = mutableStateListOf<List<Long>>()
 
-    val gallery get() = galleryPosts(items, revealed)
+    override val gallery get() = galleryPosts(items, revealed)
+
+    override fun follow(no: Long) {
+        if (list.layoutInfo.visibleItemsInfo.none { it.key == no }) scrollTo = no
+    }
 
     init {
         start()
@@ -184,9 +222,9 @@ class ThreadScreen(
     }
 }
 
-/** All files of a thread. The thread screen is still there below it. */
-class GalleryScreen(val thread: ThreadScreen, startNo: Long?) : Screen() {
-    override val key = "gallery/${thread.board}/${thread.no}"
+/** All files of a thread or a board. That screen is still there below it. */
+class GalleryScreen(val source: PostsScreen, startNo: Long?) : Screen() {
+    override val key = "gallery/${source.key}"
 
     /** The file that is open, null for the grid. */
     var openNo by mutableStateOf(startNo)
@@ -195,12 +233,21 @@ class GalleryScreen(val thread: ThreadScreen, startNo: Long?) : Screen() {
 
     /** Opened from the grid, so back returns to it. */
     val fromGrid = startNo == null
+    override val seeThrough get() = !fromGrid
 }
 
 class MainModel(application: android.app.Application) : AndroidViewModel(application) {
     val app = application as DetelinaApp
     var tab by mutableStateOf(Tab.BOARDS)
     val stack = mutableStateListOf<Screen>()
+
+    /** The screen that is sliding away. */
+    var leaving by mutableStateOf<Screen?>(null)
+        private set
+    var boardQuery by mutableStateOf("")
+
+    // The boards of the tabs, to switch without loading them again
+    private val tabs = HashMap<String, CatalogScreen>()
     var crash = app.takeCrash()
     private var boardsJob: Job? = null
 
@@ -233,7 +280,19 @@ class MainModel(application: android.app.Application) : AndroidViewModel(applica
         }
     }
 
-    fun openBoard(board: String) = push(CatalogScreen(app, viewModelScope, board))
+    fun openBoard(board: String) = push(catalog(board))
+
+    private fun catalog(board: String) = tabs.getOrPut(board) { CatalogScreen(app, viewModelScope, board) }.also { it.loadIfOld() }
+
+    /** Shows another board in the place of the one on top. */
+    fun switchBoard(board: String) {
+        val top = stack.lastOrNull() as? CatalogScreen ?: return
+        if (top.board == board) return
+        val other = catalog(board)
+        other.gone = 0f
+        stack.removeAll { it === other }
+        stack[stack.lastIndex] = other
+    }
 
     fun openThread(ref: ThreadRef) {
         val top = stack.lastOrNull()
@@ -244,19 +303,36 @@ class MainModel(application: android.app.Application) : AndroidViewModel(applica
         }
     }
 
-    fun openGallery(thread: ThreadScreen, no: Long?) = push(GalleryScreen(thread, no))
+    fun openGallery(source: PostsScreen, no: Long?) = push(GalleryScreen(source, no))
 
     private fun push(screen: Screen) {
         // Keys must be unique, a screen that is already open moves to the top
+        leaving?.let { pop(it) }
         stack.filter { it.key == screen.key }.forEach {
-            it.close()
+            if (it !== screen) it.close()
             stack.remove(it)
         }
+        screen.gone = 1f
         stack.add(screen)
     }
 
+    /** Slides the top screen away, [pop] follows when that is done. */
     fun back() {
-        if (stack.isNotEmpty()) stack.removeAt(stack.size - 1).close()
+        // Another press doesn't wait for the animation
+        leaving?.let { pop(it) }
+        leaving = stack.lastOrNull()
+    }
+
+    fun pop(screen: Screen) {
+        if (leaving === screen) leaving = null
+        stack.remove(screen)
+        when {
+            screen !is CatalogScreen -> screen.close()
+            stack.none { it is CatalogScreen } -> {
+                tabs.values.forEach { it.close() }
+                tabs.clear()
+            }
+        }
     }
 
     fun checkWatched() {

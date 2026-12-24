@@ -37,13 +37,40 @@ else
     type_into class 'EditText$' po
     shot search
     tap text '^/po/' && shot catalog 7
-    tap content-desc '^Prikaz i redosled$' && shot view-menu
-    tap text '^Lista$' && shot catalog-list 4
-    tap content-desc '^Prikaz i redosled$' && tap text '^Zid slika$' && shot catalog-wall 4
+    tap content-desc '^Dodaj tab$'
+    tap text '^Prikaz: ' && shot view-menu
+    tap text '^Mreža$' && shot catalog-grid 4
+    tap text '^Prikaz: ' && tap text '^Zid slika$' && shot catalog-wall 4
+    tap text '^Prikaz: ' && tap text '^Lista$' && sleep 2
+
+    # The picture in the list opens the file, not the thread
+    adb shell input tap $((WIDTH / 9)) $((HEIGHT * 4 / 10))
+    shot catalog-media 5
+    if python3 "$HERE/ui.py" "$OUT/current.xml" text '^Thread$' > /dev/null; then
+        log "a picture in the board opens the file"
+    else
+        log "FAIL: a picture in the board does not open the file"
+    fi
+    tap text '^Thread$' && shot thread-from-media 5
+    back; sleep 1; back; sleep 1
 
     THREAD=$(first_thread po)
     open_url "https://boards.4chan.org/po/thread/$THREAD"
     shot thread 7
+    # Hold the swipe halfway for a picture, then finish it
+    adb shell input motionevent DOWN $((WIDTH * 3 / 10)) $((HEIGHT / 2))
+    for x in 32 36 42 48 54 60 66 72; do adb shell input motionevent MOVE $((WIDTH * x / 100)) $((HEIGHT / 2)); done
+    adb exec-out screencap -p > "$OUT/$(printf %02d $step)-swipe-half.png"
+    for x in 80 88 95; do adb shell input motionevent MOVE $((WIDTH * x / 100)) $((HEIGHT / 2)); done
+    adb shell input motionevent UP $((WIDTH * 95 / 100)) $((HEIGHT / 2))
+    shot swiped-back 3
+    if python3 "$HERE/ui.py" "$OUT/current.xml" text '^Prikaz: ' > /dev/null; then
+        log "swiping right goes back"
+    else
+        log "FAIL: swiping right does not go back"
+    fi
+    open_url "https://boards.4chan.org/po/thread/$THREAD"
+    sleep 5
     tap content-desc '^Prati$' && shot permission
     [ "$API" -ge 33 ] && tap resource-id 'permission_allow_button$'
     tap content-desc '^Galerija$' && shot gallery 5
@@ -80,6 +107,7 @@ else
     adb shell am force-stop "$PKG"
     adb shell am start -W -n "$ACTIVITY" > /dev/null
     sleep 4
+    shot home-again 3
     tap text 'Praćeno' last && shot watched-thread 5
     open_url "https://boards.4chan.org/wsg/thread/$WATCHED"
     shot continue-reading 6

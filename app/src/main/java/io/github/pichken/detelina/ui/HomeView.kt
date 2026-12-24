@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,8 +28,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -40,6 +39,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,7 +58,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -170,7 +169,7 @@ private fun BoardsTab(model: MainModel) {
     val store = model.app.store
     val nsfw by store.nsfw.flow.collectAsState()
     val favorites by store.favorites.flow.collectAsState()
-    var query by rememberSaveable { mutableStateOf("") }
+    val query = model.boardQuery
 
     TabScaffold("Detelina") { padding ->
         val boards = model.boards.filter { nsfw || !it.nsfw }
@@ -181,14 +180,21 @@ private fun BoardsTab(model: MainModel) {
         val (pinned, others) = found.partition { it.id in favorites }
         Column(Modifier.padding(padding)) {
             OutlinedTextField(
-                query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                placeholder = { Text("Nađi bord") }, singleLine = true, shape = CircleShape
+                query, { model.boardQuery = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                placeholder = { Text("Nađi bord") }, singleLine = true, shape = RoundedCornerShape(10.dp)
             )
             when {
                 model.boards.isEmpty() && model.boardsError != null ->
                     Message(model.boardsError.orEmpty(), action = "Probaj ponovo") { model.loadBoards() }
                 model.boards.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                 else -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+                    if (pinned.isNotEmpty()) {
+                        item(key = "favorites") {
+                            SectionTitle("Omiljeni")
+                            Tiles(pinned) { model.openBoard(it.id) }
+                        }
+                    }
+                    item(key = "all") { SectionTitle("Svi bordovi") }
                     items(pinned + others, key = { it.id }) { board ->
                         BoardRow(board, board.id in favorites, { model.openBoard(board.id) }) {
                             store.favorites.update { if (board.id in it) it - board.id else it + board.id }
@@ -201,9 +207,57 @@ private fun BoardsTab(model: MainModel) {
 }
 
 @Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text, Modifier.fillMaxWidth().padding(start = 16.dp, top = 14.dp, bottom = 8.dp),
+        color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge
+    )
+}
+
+/** The favorite boards, four next to each other. */
+@Composable
+private fun Tiles(boards: List<Board>, onClick: (Board) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(8.dp)
+    Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+        for (row in boards.chunked(4)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (board in row) {
+                    Column(
+                        Modifier.weight(1f).clip(shape).background(colors.surfaceContainer).border(1.dp, colors.outlineVariant, shape)
+                            .clickable { onClick(board) }.padding(horizontal = 6.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("/${board.id}/", color = colors.primary, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(
+                            board.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** A framed group of settings. */
+@Composable
+private fun Group(title: String, content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(10.dp)
+    SectionTitle(title)
+    Column(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(colors.surfaceContainerLow)
+            .border(1.dp, colors.outlineVariant, shape)
+    ) { content() }
+}
+
+@Composable
 private fun BoardRow(board: Board, favorite: Boolean, onClick: () -> Unit, onFavorite: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).clickable(onClick = onClick)
+            .bottomLine(MaterialTheme.colorScheme.outlineVariant).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -236,13 +290,14 @@ private fun WatchedTab(model: MainModel) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
                 items(watched, key = { "${it.board}/${it.no}" }) { thread ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { model.openThread(ThreadRef(thread.board, thread.no)) }
-                            .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .clickable { model.openThread(ThreadRef(thread.board, thread.no)) }
+                            .bottomLine(MaterialTheme.colorScheme.outlineVariant).padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AsyncImage(
                             thread.thumbUrl, null,
-                            Modifier.size(56.dp).clip(RoundedCornerShape(12.dp))
+                            Modifier.size(56.dp).clip(RoundedCornerShape(6.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                             contentScale = ContentScale.Crop
                         )
@@ -289,7 +344,8 @@ private fun FiltersTab(model: MainModel) {
             items(filters.size) { index ->
                 val filter = filters[index]
                 Row(
-                    Modifier.fillMaxWidth().clickable { editing = index }.padding(horizontal = 16.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).clickable { editing = index }
+                        .bottomLine(MaterialTheme.colorScheme.outlineVariant).padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -374,18 +430,20 @@ private fun SettingsTab(model: MainModel) {
     val look by store.look.flow.collectAsState()
     TabScaffold("Opcije") { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            Text("Tema", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.primary)
+            SectionTitle("Tema")
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 Arrangement.spacedBy(12.dp),
             ) {
                 for (option in Look.entries) LookCard(option, option == look) { store.look.set(option) }
             }
-            Spacer(Modifier.height(16.dp))
-            Toggle("Efekti u pozadini", "Animacije i šare ludih tema", store.effects)
-            Toggle("Video bez zvuka", "Zvuk se pali dugmetom u galeriji", store.muted)
-            Toggle("Obaveštenja", "Za nove odgovore u praćenim threadovima", store.notifications)
-            Toggle("Prikaži NSFW bordove", "Samo za punoletne", store.nsfw)
+            Group("Izgled") { Toggle("Efekti u pozadini", "Animacije i šare ludih tema", store.effects) }
+            Group("Sadržaj") {
+                Toggle("Video bez zvuka", "Zvuk se pali dugmetom u galeriji", store.muted)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Toggle("Prikaži NSFW bordove", "Samo za punoletne", store.nsfw)
+            }
+            Group("Praćenje") { Toggle("Obaveštenja", "Za nove odgovore u praćenim threadovima", store.notifications) }
             SettingText("Verzija ${BuildConfig.VERSION_NAME}", "Postovanje stiže kasnije", Modifier.padding(16.dp))
         }
     }

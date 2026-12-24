@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -80,7 +82,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 @Composable
-fun ThreadView(model: MainModel, screen: ThreadScreen) {
+fun ThreadView(model: MainModel, screen: ThreadScreen, active: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val watched by model.app.store.watched.flow.collectAsState()
@@ -193,13 +195,14 @@ fun ThreadView(model: MainModel, screen: ThreadScreen) {
                     val unread = firstUnread(numbers, screen.newAfter)
                     LazyColumn(
                         Modifier.fillMaxSize(), screen.list,
-                        contentPadding = PaddingValues(10.dp, 4.dp, 10.dp, 80.dp + padding.calculateBottomPadding()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 80.dp + padding.calculateBottomPadding()),
                     ) {
                         itemsIndexed(screen.items, key = { _, item -> item.post.no }) { index, item ->
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column {
                                 if (index == unread) NewPostsLine(numbers.size - unread)
                                 PostCard(model, screen, item, ::openLink)
+                                // The first post stands apart from the replies
+                                if (item.post.isOp) Spacer(Modifier.height(8.dp))
                             }
                         }
                     }
@@ -208,7 +211,7 @@ fun ThreadView(model: MainModel, screen: ThreadScreen) {
         }
 
         screen.popups.lastOrNull()?.let { numbers ->
-            BackHandler { screen.popups.removeAt(screen.popups.lastIndex) }
+            BackHandler(enabled = active) { screen.popups.removeAt(screen.popups.lastIndex) }
             Popup(model, screen, numbers, ::openLink)
         }
     }
@@ -218,7 +221,7 @@ fun ThreadView(model: MainModel, screen: ThreadScreen) {
 private fun NewPostsLine(count: Int) {
     val color = MaterialTheme.colorScheme.primary
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), Arrangement.spacedBy(10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp),
         Alignment.CenterVertically
     ) {
         HorizontalDivider(Modifier.weight(1f), color = color)
@@ -237,11 +240,10 @@ private fun Popup(model: MainModel, screen: ThreadScreen, numbers: List<Long>, o
             .statusBarsPadding().navigationBarsPadding().padding(12.dp),
         Alignment.Center,
     ) {
-        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.background) {
+        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.background) {
             Column {
                 LazyColumn(
                     Modifier.heightIn(max = 560.dp).weight(1f, fill = false),
-                    contentPadding = PaddingValues(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(items, key = { it.post.no }) { item -> PostCard(model, screen, item, onLink) }
                 }
@@ -262,24 +264,23 @@ private fun PostCard(model: MainModel, screen: ThreadScreen, item: Item, onLink:
     val colors = MaterialTheme.colorScheme
     val extra = LocalExtraColors.current
     val context = LocalContext.current
-    val shape = RoundedCornerShape(16.dp)
     var menu by remember { mutableStateOf(false) }
 
     if (item.hidden && post.no !in screen.revealed) {
         Text(
             "Filtrirano: ${item.verdict?.filter}",
-            Modifier.fillMaxWidth().clip(shape).clickable { screen.revealed += post.no }
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().background(colors.surfaceContainerLow).clickable { screen.revealed += post.no }
+                .bottomLine(colors.outlineVariant).padding(horizontal = 14.dp, vertical = 8.dp),
             style = MaterialTheme.typography.bodySmall, color = colors.outline
         )
         return
     }
 
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(colors.surfaceContainer.copy(alpha = 0.92f))
-            .then(if (item.highlighted) Modifier.border(2.dp, extra.highlight, shape) else Modifier)
+        Modifier.fillMaxWidth().background(if (post.isOp) colors.surfaceContainerHigh else colors.surfaceContainerLow)
+            .then(if (item.highlighted) Modifier.border(2.dp, extra.highlight) else Modifier)
             .combinedClickable(onLongClick = { menu = true }, onClick = {})
-            .padding(12.dp),
+            .bottomLine(colors.outlineVariant).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         DropdownMenu(menu, { menu = false }) {
@@ -290,30 +291,40 @@ private fun PostCard(model: MainModel, screen: ThreadScreen, item: Item, onLink:
             )
         }
 
-        Text(
-            buildAnnotatedString {
-                if (post.subject.isNotEmpty()) {
-                    withStyle(SpanStyle(colors.onSurface, fontWeight = FontWeight.Bold)) { append(post.subject + "\n") }
-                }
-                val name = post.name.takeIf { it.isNotEmpty() && it != "Anonymous" }
-                if (name != null || post.trip.isNotEmpty()) {
-                    withStyle(SpanStyle(colors.secondary, fontWeight = FontWeight.Medium)) { append("${name.orEmpty()}${post.trip}  ") }
-                }
-                if (post.capcode.isNotEmpty()) withStyle(SpanStyle(extra.highlight)) { append("${post.capcode}  ") }
-                if (post.posterId.isNotEmpty()) append("ID ${post.posterId}  ")
-                if (post.country.isNotEmpty()) append("${post.country}  ")
-                append("${post.no}  ${formatAge(post.time)}")
-            },
-            style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                buildAnnotatedString {
+                    if (post.subject.isNotEmpty()) {
+                        withStyle(SpanStyle(colors.onSurface, fontWeight = FontWeight.Bold)) { append(post.subject + "\n") }
+                    }
+                    val name = post.name.takeIf { it.isNotEmpty() && it != "Anonymous" }
+                    if (name != null || post.trip.isNotEmpty()) {
+                        withStyle(SpanStyle(colors.secondary, fontWeight = FontWeight.Medium)) { append("${name.orEmpty()}${post.trip}  ") }
+                    }
+                    if (post.capcode.isNotEmpty()) withStyle(SpanStyle(extra.highlight)) { append("${post.capcode}  ") }
+                    if (post.posterId.isNotEmpty()) append("ID ${post.posterId}  ")
+                    if (post.country.isNotEmpty()) append("${post.country}  ")
+                    append("${post.no}  ${formatAge(post.time)}")
+                },
+                Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant
+            )
+            if (item.repliedBy.isNotEmpty()) {
+                Text(
+                    "${item.repliedBy.size} odg.",
+                    Modifier.clip(RoundedCornerShape(6.dp)).background(colors.surfaceContainerHighest)
+                        .clickable { screen.popups.add(item.repliedBy) }.padding(horizontal = 10.dp, vertical = 5.dp),
+                    style = MaterialTheme.typography.labelMedium, color = colors.primary
+                )
+            }
+        }
 
         val text = postText(post, onLink)
         val media = post.media
         if (media != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(
-                    Modifier.size(if (text.isEmpty()) 180.dp else 110.dp).clip(RoundedCornerShape(12.dp))
-                        .background(colors.surfaceContainerHigh).clickable { model.openGallery(screen, post.no) }
+                    Modifier.size(if (text.isEmpty()) 180.dp else 110.dp).clip(RoundedCornerShape(6.dp))
+                        .background(colors.surfaceContainerHighest).clickable { model.openGallery(screen, post.no) }
                 ) {
                     if (media.spoiler) {
                         Text("Spojler", Modifier.align(Alignment.Center), color = colors.outline)
@@ -329,15 +340,6 @@ private fun PostCard(model: MainModel, screen: ThreadScreen, item: Item, onLink:
         }
         if (text.isNotEmpty() && (media == null || text.length >= 160)) {
             Text(text, style = MaterialTheme.typography.bodyMedium)
-        }
-
-        if (item.repliedBy.isNotEmpty()) {
-            Text(
-                "Odgovori: ${item.repliedBy.size}",
-                Modifier.clip(RoundedCornerShape(8.dp)).clickable { screen.popups.add(item.repliedBy) }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.labelLarge, color = colors.primary
-            )
         }
     }
 }

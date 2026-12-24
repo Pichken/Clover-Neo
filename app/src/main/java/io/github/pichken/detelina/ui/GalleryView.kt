@@ -20,9 +20,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,11 +41,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -85,13 +87,14 @@ import coil3.size.Precision
 import io.github.pichken.detelina.R
 import io.github.pichken.detelina.core.Media
 import io.github.pichken.detelina.core.Post
+import io.github.pichken.detelina.core.ThreadRef
 import io.github.pichken.detelina.data.readable
 import io.github.pichken.detelina.data.saveMedia
-import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 @Composable
-fun GalleryView(model: MainModel, screen: GalleryScreen) {
+fun GalleryView(model: MainModel, screen: GalleryScreen, active: Boolean) {
     val open = screen.openNo
     if (open == null) {
         GalleryGrid(model, screen)
@@ -99,34 +102,35 @@ fun GalleryView(model: MainModel, screen: GalleryScreen) {
     }
 
     // Fixed while the viewer is open, so a refresh of the thread doesn't move the pages
-    val posts = remember { screen.thread.gallery }
+    val posts = remember { screen.source.gallery }
     if (posts.isEmpty()) {
         LaunchedEffect(Unit) { model.back() }
         return
     }
-    if (screen.fromGrid) BackHandler { screen.openNo = null }
-    Viewer(model, screen, posts, posts.indexOfFirst { it.no == open }.coerceAtLeast(0))
+    if (screen.fromGrid) BackHandler(enabled = active) { screen.openNo = null }
+    Viewer(model, screen, active, posts, posts.indexOfFirst { it.no == open }.coerceAtLeast(0))
 }
 
 @Composable
 private fun GalleryGrid(model: MainModel, screen: GalleryScreen) {
-    val posts = screen.thread.gallery
+    val posts = screen.source.gallery
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton({ model.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Nazad") }
             Text("Galerija · ${posts.size}", style = MaterialTheme.typography.titleMedium)
         }
+        HorizontalDivider()
         LazyVerticalGrid(
             GridCells.Adaptive(110.dp), Modifier.fillMaxSize(), screen.grid,
             contentPadding = PaddingValues(
-                8.dp, 4.dp, 8.dp, 8.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                2.dp, 2.dp, 2.dp, 8.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             ),
-            verticalArrangement = Arrangement.spacedBy(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             items(posts, key = { it.no }) { post ->
                 val media = post.media ?: return@items
                 Box(
-                    Modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp))
+                    Modifier.aspectRatio(1f).clip(RoundedCornerShape(3.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable { screen.openNo = post.no }
                 ) {
                     if (media.spoiler) {
@@ -142,7 +146,7 @@ private fun GalleryGrid(model: MainModel, screen: GalleryScreen) {
 }
 
 @Composable
-private fun Viewer(model: MainModel, screen: GalleryScreen, posts: List<Post>, start: Int) {
+private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, posts: List<Post>, start: Int) {
     val app = model.app
     val context = LocalContext.current
     val muted by app.store.muted.flow.collectAsState()
@@ -151,14 +155,15 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, posts: List<Post>, s
     val current = posts[pager.currentPage.coerceIn(posts.indices)]
     val media = current.media ?: return
 
-    // The thread below follows along
-    LaunchedEffect(pager.settledPage) { screen.thread.scrollTo = posts[pager.settledPage].no }
-    FullScreen()
+    // The list below follows along
+    LaunchedEffect(pager.settledPage) { screen.source.follow(posts[pager.settledPage].no) }
+    if (active) FullScreen()
 
     val scope = rememberCoroutineScope()
     fun close() {
         if (screen.fromGrid) screen.openNo = null else model.back()
     }
+
     // Swiping down moves the page along and closes it. A zoomed image keeps the swipe for itself.
     var pulled by remember { mutableFloatStateOf(0f) }
     val swipeDown = Modifier.pointerInput(Unit) {
@@ -188,7 +193,7 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, posts: List<Post>, s
             val item = posts[page].media
             if (item != null) {
                 if (item.isVideo) {
-                    VideoPage(app, item, page == pager.settledPage, muted, onBars = { bars = it })
+                    VideoPage(app, item, active && page == pager.settledPage, muted, onBars = { bars = it })
                 } else {
                     ImagePage(item, page == pager.settledPage) { bars = !bars }
                 }
@@ -212,6 +217,9 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, posts: List<Post>, s
                         "${pager.currentPage + 1}/${posts.size} · ${media.width}×${media.height} · ${formatBytes(media.bytes)}",
                         color = Color(0xB3FFFFFF), style = MaterialTheme.typography.labelSmall
                     )
+                }
+                if (screen.source is CatalogScreen) {
+                    TextButton({ model.openThread(ThreadRef(current.board, current.no)) }) { Text("Thread", color = Color.White) }
                 }
                 if (media.isVideo) {
                     IconButton({ app.store.muted.set(!muted) }) {
