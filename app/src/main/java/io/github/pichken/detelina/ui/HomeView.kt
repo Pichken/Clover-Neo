@@ -9,12 +9,14 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -62,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +75,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -166,12 +171,15 @@ private fun CrashReport(model: MainModel) {
 private fun TabScaffold(
     title: String,
     floating: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
-        topBar = { TopAppBar(title = { Text(title, fontWeight = FontWeight.Bold) }, colors = clearBarColors()) },
+        topBar = {
+            TopAppBar(title = { Text(title, fontWeight = FontWeight.Bold) }, actions = actions, colors = clearBarColors())
+        },
         floatingActionButton = floating,
     ) { padding -> content(PaddingValues(top = padding.calculateTopPadding())) }
 }
@@ -181,15 +189,25 @@ private fun BoardsTab(model: MainModel) {
     val store = model.app.store
     val nsfw by store.nsfw.flow.collectAsState()
     val favorites by store.favorites.flow.collectAsState()
+    val hidden by store.hiddenBoards.flow.collectAsState()
     val query = model.boardQuery
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    if (choosing) {
+        BoardChooser(model.boards.filter { nsfw || !it.nsfw }, hidden, { store.hiddenBoards.set(it) }) { choosing = false }
+        return
+    }
 
-    TabScaffold("Detelina") { padding ->
+    TabScaffold("Detelina", actions = {
+        IconButton({ choosing = true }) { Icon(painterResource(R.drawable.ic_tune), "Izaberi bordove") }
+    }) { padding ->
         val boards = model.boards.filter { nsfw || !it.nsfw }
         val text = query.trim().trim('/')
         // Boards whose name starts with the text come first: "po" is /po/, not Weapons
         val found = boards.filter { it.id.startsWith(text, true) || it.title.contains(text, true) }
             .sortedBy { if (text.isEmpty() || it.id.startsWith(text, true)) 0 else 1 }
-        val (pinned, others) = found.partition { it.id in favorites }
+        // A search finds the hidden ones too
+        val (pinned, others) = found.filter { text.isNotEmpty() || it.id !in hidden || it.id in favorites }
+            .partition { it.id in favorites }
         Column(Modifier.padding(padding)) {
             OutlinedTextField(
                 query, { model.boardQuery = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -208,9 +226,51 @@ private fun BoardsTab(model: MainModel) {
                     }
                     item(key = "all") { SectionTitle("Svi bordovi") }
                     items(pinned + others, key = { it.id }) { board ->
-                        BoardRow(board, board.id in favorites, { model.openBoard(board.id) }) {
+                        BoardRow(board, board.id in favorites, { model.openBoard(board.id) }, { choosing = true }) {
                             store.favorites.update { if (board.id in it) it - board.id else it + board.id }
                         }
+                    }
+                    val missing = boards.count { it.id in hidden && it.id !in favorites }
+                    if (missing > 0 && text.isEmpty()) item(key = "hidden") {
+                        Text(
+                            "Sakriveno: $missing · izmeni", Modifier.fillMaxWidth().clickable { choosing = true }.padding(16.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** To make the list of boards shorter: only the checked ones are shown. */
+@Composable
+private fun BoardChooser(boards: List<Board>, hidden: Set<String>, onChange: (Set<String>) -> Unit, onDone: () -> Unit) {
+    BackHandler(onBack = onDone)
+    TabScaffold("Izaberi bordove", actions = { TextButton(onDone) { Text("Gotovo") } }) { padding ->
+        Column(Modifier.padding(padding)) {
+            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ onChange(emptySet()) }) { Text("Prikaži sve") }
+                TextButton({ onChange(boards.map { it.id }.toSet()) }) { Text("Sakrij sve") }
+                Text(
+                    "${boards.count { it.id !in hidden }} od ${boards.size}", Modifier.weight(1f).padding(end = 12.dp),
+                    textAlign = TextAlign.End, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+                items(boards, key = { it.id }) { board ->
+                    val shown = board.id !in hidden
+                    val toggle = { onChange(if (shown) hidden + board.id else hidden - board.id) }
+                    Row(
+                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).clickable(onClick = toggle)
+                            .bottomLine(MaterialTheme.colorScheme.outlineVariant).padding(start = 16.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val color = if (shown) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+                        Text("/${board.id}/", Modifier.width(72.dp), color = color, fontWeight = FontWeight.Bold)
+                        Text(board.title, Modifier.weight(1f), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Checkbox(shown, { toggle() })
                     }
                 }
             }
@@ -266,9 +326,12 @@ private fun Group(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun BoardRow(board: Board, favorite: Boolean, onClick: () -> Unit, onFavorite: () -> Unit) {
+private fun BoardRow(
+    board: Board, favorite: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onFavorite: () -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).clickable(onClick = onClick)
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .combinedClickable(onLongClick = onLongClick, onClick = onClick)
             .bottomLine(MaterialTheme.colorScheme.outlineVariant).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

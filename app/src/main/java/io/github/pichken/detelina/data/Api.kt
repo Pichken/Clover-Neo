@@ -35,6 +35,8 @@ const val USER_AGENT = "Detelina/0.1 (Android)"
 class Api(context: Context) {
     val site: Site = FourChan
 
+    val progress = Progress()
+
     /** Also used for images. The cache does the If-Modified-Since requests that the API asks for. */
     val client: OkHttpClient = OkHttpClient.Builder()
         .cache(Cache(File(context.cacheDir, "http"), 30L * 1024 * 1024))
@@ -43,6 +45,7 @@ class Api(context: Context) {
         .addInterceptor { chain ->
             chain.proceed(chain.request().newBuilder().header("User-Agent", USER_AGENT).build())
         }
+        .addInterceptor(progress)
         .build()
 
     private val lock = Mutex()

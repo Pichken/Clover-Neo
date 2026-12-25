@@ -34,6 +34,17 @@ else
     sleep 1
     tap text 'Kafana' && shot kafana
     tap text 'Bordovi' last
+    sleep 1
+    tap content-desc '^Izaberi bordove$' && sleep 1
+    tap text '^Sakrij sve$'
+    tap text '^Advice$'
+    tap text '^/an/$' && shot choose-boards
+    tap text '^Gotovo$' && shot fewer-boards
+    if python3 "$HERE/ui.py" "$OUT/current.xml" text '^/3/$' > /dev/null; then
+        log "FAIL: hidden boards are in the list"
+    else
+        log "hidden boards are not in the list"
+    fi
     type_into class 'EditText$' po
     shot search
     tap text '^/po/' && shot catalog 7

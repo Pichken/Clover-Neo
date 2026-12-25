@@ -3,8 +3,10 @@
 package io.github.pichken.detelina.ui
 
 import android.app.Activity
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,10 +50,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -87,6 +90,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -94,9 +98,12 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
+import coil3.imageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Precision
+import io.github.pichken.detelina.DetelinaApp
 import io.github.pichken.detelina.R
 import io.github.pichken.detelina.core.Media
 import io.github.pichken.detelina.core.Post
@@ -177,10 +184,11 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
         bars = false
         screen.source.follow(posts[pager.settledPage].no)
         // The start of the next video, so that it plays at once
-        val next = posts.getOrNull(pager.settledPage + 1)?.media
-        if (next?.isVideo == true) {
-            delay(400)
-            preloadVideo(app, next)
+        delay(300)
+        // The image next to this one is loaded by its own page already
+        for (distance in listOf(1, 2, 3, -1)) {
+            val file = posts.getOrNull(pager.settledPage + distance)?.media ?: continue
+            if (file.isVideo) preloadVideo(app, file) else if (distance > 1) preloadImage(context, file)
         }
     }
     if (active) FullScreen()
@@ -229,7 +237,7 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
                 } else {
                     // A tap waits for a possible second one, shorter than usual so that going back feels instant
                     CompositionLocalProvider(LocalViewConfiguration provides quickTaps) {
-                        ImagePage(item, page == pager.settledPage, onTap = { close() }, onLongPress = { info = true })
+                        ImagePage(app, item, page == pager.settledPage, if (posts.size > 1) STRIP_HEIGHT else 0.dp, onTap = { close() }, onLongPress = { info = true })
                     }
                 }
             }
@@ -338,7 +346,9 @@ private fun FullScreen() {
 private const val MAX_ZOOM = 8f
 
 @Composable
-private fun ImagePage(media: Media, active: Boolean, onTap: () -> Unit, onLongPress: () -> Unit) {
+private fun ImagePage(
+    app: DetelinaApp, media: Media, active: Boolean, bottom: Dp, onTap: () -> Unit, onLongPress: () -> Unit,
+) {
     val context = LocalContext.current
     var size by remember { mutableStateOf(IntSize.Zero) }
     var scale by remember { mutableFloatStateOf(1f) }
@@ -398,6 +408,9 @@ private fun ImagePage(media: Media, active: Boolean, onTap: () -> Unit, onLongPr
             },
         Alignment.Center,
     ) {
+        // Asked for before the request starts, otherwise it isn't counted
+        val progress by remember(media.url) { app.api.progress.of(media.url) }.collectAsState()
+        DisposableEffect(media.url) { onDispose { app.api.progress.forget(media.url) } }
         val request = remember(media.url, full, attempt) {
             ImageRequest.Builder(context).data(media.url)
                 .memoryCacheKey(if (full) "full:${media.url}" else "screen:${media.url}")
@@ -418,10 +431,40 @@ private fun ImagePage(media: Media, active: Boolean, onTap: () -> Unit, onLongPr
             contentScale = ContentScale.Fit,
         )
         when (state) {
-            is AsyncImagePainter.State.Loading -> CircularProgressIndicator(color = Color.White)
+            is AsyncImagePainter.State.Loading -> {
+                if (!full && !media.spoiler) {
+                    AsyncImage(media.thumbUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                }
+                LoadingLine(progress, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom))
+            }
             is AsyncImagePainter.State.Error -> Failed("Slika nije učitana") { attempt++ }
             else -> Unit
         }
+    }
+}
+
+/** Only downloads the file, it is decoded when its page comes up. */
+private fun preloadImage(context: Context, media: Media) {
+    context.imageLoader.enqueue(
+        ImageRequest.Builder(context).data(media.url).size(64, 64).memoryCachePolicy(CachePolicy.DISABLED).build()
+    )
+}
+
+/** A thin line at the bottom. It waits a moment, so that fast files don't make it flash. */
+@Composable
+fun LoadingLine(progress: Float?, modifier: Modifier) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(200)
+        visible = true
+    }
+    if (!visible) return
+    val line = modifier.fillMaxWidth().height(3.dp).background(Color(0x33FFFFFF))
+    if (progress == null) {
+        LinearProgressIndicator(line, MaterialTheme.colorScheme.primary, Color.Transparent)
+    } else {
+        val shown by animateFloatAsState(progress, label = "loading")
+        Box(line) { Box(Modifier.fillMaxHeight().fillMaxWidth(shown).background(MaterialTheme.colorScheme.primary)) }
     }
 }
 

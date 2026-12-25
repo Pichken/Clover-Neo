@@ -37,6 +37,10 @@ class Store(context: Context) {
 
     val filters = Value<List<Filter>>("filters", Saved::filtersFromJson, Saved::filtersToJson, emptyList())
     val watched = Value<List<Watched>>("watched", Saved::watchedFromJson, Saved::watchedToJson, emptyList())
+    /** Boards that are left out of the list. The search still finds them. */
+    val hiddenBoards = Value<Set<String>>(
+        "hiddenBoards", { text -> text.split(',').filter { it.isNotEmpty() }.toSet() }, { it.joinToString(",") }, emptySet()
+    )
     val favorites = Value<List<String>>(
         "favorites", { text -> text.split(',').filter { it.isNotEmpty() } }, { it.joinToString(",") }, emptyList()
     )

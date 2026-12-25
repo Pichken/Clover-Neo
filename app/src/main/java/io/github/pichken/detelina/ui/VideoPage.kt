@@ -125,10 +125,15 @@ private fun ActiveVideo(app: DetelinaApp, media: Media, muted: Boolean, bottom: 
 
     val player = remember(media.url, software, attempt) { createPlayer(context, app, media, software) }
     var started by remember(player) { mutableStateOf(false) }
+    var buffering by remember(player) { mutableStateOf(true) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 started = true
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                buffering = state == Player.STATE_BUFFERING
             }
 
             override fun onPlayerError(exception: PlaybackException) {
@@ -189,6 +194,10 @@ private fun ActiveVideo(app: DetelinaApp, media: Media, muted: Boolean, bottom: 
         update = { it.player = player },
         onRelease = { it.player = null },
     )
+
+    if ((buffering || !started) && error == null) {
+        Box(Modifier.fillMaxSize().padding(bottom = bottom), Alignment.BottomCenter) { LoadingLine(null, Modifier) }
+    }
 
     hint?.let {
         Text(
