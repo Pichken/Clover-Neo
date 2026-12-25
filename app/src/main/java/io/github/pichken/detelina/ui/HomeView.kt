@@ -537,6 +537,8 @@ private fun SettingsTab(model: MainModel) {
             Group("Sadržaj") {
                 Toggle("Video bez zvuka", "Zvuk se pali dugmetom u galeriji", store.muted)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Toggle("Učitaj unapred samo na Wi-Fi", "Na mobilnom internetu se učitava samo ono što otvoriš", store.aheadOnWifi)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Toggle("Prikaži NSFW bordove", "Samo za punoletne", store.nsfw)
             }
             Group("Praćenje") { Toggle("Obaveštenja", "Za nove odgovore u praćenim threadovima", store.notifications) }

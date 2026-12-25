@@ -25,7 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
@@ -130,6 +130,7 @@ fun CatalogView(model: MainModel, screen: CatalogScreen, active: Boolean) {
                 ) {
                     items(items, key = { it.post.no }, contentType = { look }) { item ->
                         val actions = Actions(
+                            screen.thumbs, item.post.no,
                             open = { model.openThread(ThreadRef(item.post.board, item.post.no)) },
                             openMedia = { model.openGallery(screen, item.post.no) },
                             filter = { filtering = item.post },
@@ -158,7 +159,7 @@ private fun Header(model: MainModel, screen: CatalogScreen, look: CatalogLook, s
     val line = MaterialTheme.colorScheme.outlineVariant
     val query = screen.query
 
-    Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f)).statusBarsPadding()) {
+    Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f)).windowInsetsPadding(topInsets())) {
         Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
             if (query != null) {
                 IconButton({ screen.query = null }) { Icon(Icons.Default.Close, "Zatvori pretragu") }
@@ -263,7 +264,7 @@ private fun LookIcon(look: CatalogLook) = when (look) {
 }
 
 /** A tap on the thread, a tap on its picture and a long press anywhere. */
-private class Actions(val open: () -> Unit, val openMedia: () -> Unit, val filter: () -> Unit)
+private class Actions(val thumbs: Thumbs, val no: Long, val open: () -> Unit, val openMedia: () -> Unit, val filter: () -> Unit)
 
 /** The background of a thread, with a border if a filter highlights it. */
 @Composable
@@ -295,7 +296,7 @@ private fun HiddenThread(item: Item, onReveal: () -> Unit) {
 @Composable
 private fun Thumbnail(media: Media, modifier: Modifier, actions: Actions) {
     Box(
-        modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        modifier.then(actions.thumbs.track(actions.no)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .combinedClickable(onClickLabel = "Otvori fajl", onLongClick = actions.filter, onClick = actions.openMedia)
     ) {
         if (media.spoiler) {

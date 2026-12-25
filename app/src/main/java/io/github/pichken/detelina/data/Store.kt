@@ -64,6 +64,9 @@ class Store(context: Context) {
     val nsfw = flag("nsfw", false)
     val muted = flag("muted", true)
     val effects = flag("effects", true)
+
+    /** Files that are not open yet are only loaded on Wi-Fi. */
+    val aheadOnWifi = flag("aheadOnWifi", true)
     val notifications = flag("notifications", true)
 
     /** Changes one thread in the list, if it is still there. */

@@ -9,8 +9,13 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -96,3 +101,9 @@ fun Message(text: String, modifier: Modifier = Modifier, action: String? = null,
         if (action != null) Button(onClick = onAction) { Text(action) }
     }
 }
+
+/** The status bar, also while the viewer hides it. Otherwise the list below the viewer would jump. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun topInsets(): WindowInsets =
+    WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)

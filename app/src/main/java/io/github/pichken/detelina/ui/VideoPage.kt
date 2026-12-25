@@ -77,8 +77,8 @@ private fun videoSource(app: DetelinaApp) = CacheDataSource.Factory()
 
 /** Loads the first megabyte into the cache. Stops when it is cancelled, errors don't matter. */
 @OptIn(UnstableApi::class)
-suspend fun preloadVideo(app: DetelinaApp, media: Media) = withContext(Dispatchers.IO) {
-    val part = DataSpec.Builder().setUri(media.url).setLength(1024L * 1024).build()
+suspend fun preloadVideo(app: DetelinaApp, media: Media, bytes: Long = 1024L * 1024) = withContext(Dispatchers.IO) {
+    val part = DataSpec.Builder().setUri(media.url).setLength(bytes).build()
     val writer = CacheWriter(videoSource(app).createDataSource(), part, null, null)
     try {
         runInterruptible { writer.cache() }
@@ -94,6 +94,7 @@ private fun createPlayer(context: Context, app: DetelinaApp, media: Media, softw
     return ExoPlayer.Builder(context, renderers)
         .setMediaSourceFactory(DefaultMediaSourceFactory(videoSource(app)))
         // Starts with a tenth of a second loaded, normally it waits for much more
+        .setSeekBackIncrementMs(STEP_MS).setSeekForwardIncrementMs(STEP_MS)
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 30_000, 100, 1000).build())
         .build()
         .apply {
@@ -261,10 +262,13 @@ private class VideoGestures(private val onHint: (String?) -> Unit) {
         val detector = GestureDetector(view.context, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
 
-            override fun onSingleTapConfirmed(e: MotionEvent) = view.performClick()
+            // At once, without waiting for a possible second tap
+            override fun onSingleTapUp(e: MotionEvent) = view.performClick()
 
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 val player = view.player ?: return false
+                // Undoes what the first tap did to the controls
+                view.performClick()
                 val back = e.x < view.width / 2f
                 val end = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
                 player.seekTo((player.currentPosition + if (back) -STEP_MS else STEP_MS).coerceIn(0, end))

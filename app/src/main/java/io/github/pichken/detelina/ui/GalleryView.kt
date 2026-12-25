@@ -7,6 +7,7 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,7 +36,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -89,6 +90,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -118,10 +120,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun GalleryView(model: MainModel, screen: GalleryScreen, active: Boolean) {
     val open = screen.openNo
-    if (open == null) {
-        GalleryGrid(model, screen)
-        return
-    }
+    // Stays below the file, which grows out of its thumbnail and goes back into it
+    if (screen.fromGrid) GalleryGrid(model, screen, open != null)
+    if (open == null) return
 
     // Fixed while the viewer is open, so a refresh of the thread doesn't move the pages
     val posts = remember { screen.source.gallery }
@@ -129,14 +130,13 @@ fun GalleryView(model: MainModel, screen: GalleryScreen, active: Boolean) {
         LaunchedEffect(Unit) { model.back() }
         return
     }
-    if (screen.fromGrid) BackHandler(enabled = active) { screen.openNo = null }
     Viewer(model, screen, active, posts, posts.indexOfFirst { it.no == open }.coerceAtLeast(0))
 }
 
 @Composable
-private fun GalleryGrid(model: MainModel, screen: GalleryScreen) {
+private fun GalleryGrid(model: MainModel, screen: GalleryScreen, covered: Boolean) {
     val posts = screen.source.gallery
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().windowInsetsPadding(topInsets()).then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton({ model.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Nazad") }
             Text("Galerija · ${posts.size}", style = MaterialTheme.typography.titleMedium)
@@ -152,8 +152,11 @@ private fun GalleryGrid(model: MainModel, screen: GalleryScreen) {
             items(posts, key = { it.no }) { post ->
                 val media = post.media ?: return@items
                 Box(
-                    Modifier.aspectRatio(1f).clip(RoundedCornerShape(3.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable { screen.openNo = post.no }
+                    Modifier.aspectRatio(1f).then(screen.thumbs.track(post.no)).clip(RoundedCornerShape(3.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable {
+                            screen.folded = 1f
+                            screen.openNo = post.no
+                        }
                 ) {
                     if (media.spoiler) {
                         Text("Spojler", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.outline)
@@ -190,15 +193,21 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
 
     // The list below follows along
     LaunchedEffect(pager.settledPage) {
-        screen.source.follow(posts[pager.settledPage].no)
+        val no = posts[pager.settledPage].no
+        screen.source.follow(no)
+        if (screen.fromGrid && screen.grid.layoutInfo.visibleItemsInfo.none { it.key == no }) {
+            val index = screen.source.gallery.indexOfFirst { it.no == no }
+            if (index >= 0) screen.grid.scrollToItem(index)
+        }
         // The files next to this one are loaded by their own pages already
         delay(300)
-        for (distance in if (forward) listOf(2, 3, -1) else listOf(-2, -3, 1)) {
+        if (app.mayLoadAhead) for (distance in if (forward) listOf(2, 3, -1) else listOf(-2, -3, 1)) {
             val file = posts.getOrNull(pager.settledPage + distance)?.media ?: continue
             if (file.isVideo) preloadVideo(app, file) else if (abs(distance) > 1) preloadImage(context, file)
         }
     }
-    if (active) FullScreen()
+    var folding by remember { mutableStateOf(false) }
+    if (active && !folding && model.leaving !== screen) FullScreen()
 
     val usual = LocalViewConfiguration.current
     val quickTaps = remember(usual) {
@@ -208,8 +217,26 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
     }
     val scope = rememberCoroutineScope()
     fun close() {
-        if (screen.fromGrid) screen.openNo = null else model.back()
+        if (!screen.fromGrid) {
+            if (model.leaving !== screen) model.back()
+        } else if (!folding) {
+            folding = true
+            scope.launch {
+                animate(screen.folded, 1f, animationSpec = tween(ZOOM_MS)) { value, _ -> screen.folded = value }
+                screen.openNo = null
+            }
+        }
     }
+    if (screen.fromGrid) {
+        BackHandler(enabled = active) { close() }
+        LaunchedEffect(Unit) {
+            animate(screen.folded, 0f, animationSpec = tween(ZOOM_MS)) { value, _ -> if (!folding) screen.folded = value }
+        }
+    }
+    /** From 0 in place to 1 as small as the thumbnail. */
+    fun part() = if (screen.fromGrid) screen.folded else screen.away
+    val thumbs = if (screen.fromGrid) screen.thumbs else screen.source.thumbs
+    val ahead = remember(pager.settledPage) { app.mayLoadAhead }
 
     // Swiping down moves the page along and closes it. A zoomed image keeps the swipe for itself.
     var pulled by remember { mutableFloatStateOf(0f) }
@@ -225,18 +252,17 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
         }
     }
     val moved = Modifier.graphicsLayer {
-        translationY = pulled
-        val shrink = 1f - (pulled / size.height).coerceIn(0f, 1f) * 0.35f
-        scaleX = shrink
-        scaleY = shrink
+        val ratio = if (media.width > 0 && media.height > 0) media.width.toFloat() / media.height else 1f
+        val part = part()
+        zoom(part, if (part > 0f) thumbs.find(current.no, size) else null, ratio, pulled)
     }
 
     Box(
         Modifier.fillMaxSize()
-            .drawBehind { drawRect(Color.Black, alpha = 1f - (pulled / size.height * 1.6f).coerceIn(0f, 0.85f)) }
+            .drawBehind { drawRect(Color.Black, alpha = (1f - (pulled / size.height * 1.6f).coerceIn(0f, 0.85f)) * (1f - part())) }
             .then(swipeDown)
     ) {
-        HorizontalPager(pager, Modifier.fillMaxSize().then(moved), key = { posts[it].no }, pageSpacing = 16.dp, beyondViewportPageCount = 1) { page ->
+        HorizontalPager(pager, Modifier.fillMaxSize().then(moved), key = { posts[it].no }, pageSpacing = 16.dp, beyondViewportPageCount = if (ahead) 1 else 0) { page ->
             val item = posts[page].media
             if (item != null) {
                 if (item.isVideo) {
@@ -245,7 +271,7 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
                     VideoPage(
                         app, item,
                         // While swiping fast there is no player for every page that passes by
-                        ready = active && (page == pager.currentPage || page == settled || page == next && pager.currentPage == settled),
+                        ready = active && (page == pager.currentPage || page == settled || ahead && page == next && pager.currentPage == settled),
                         playing = active && page == pager.currentPage,
                         muted, if (posts.size > 1) STRIP_HEIGHT else 0.dp, onBars = { bars = it },
                     )
@@ -259,11 +285,11 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
         }
 
         if ((bars || !media.isVideo) && pulled == 0f && posts.size > 1) {
-            Strip(posts, pager.currentPage, Modifier.align(Alignment.BottomCenter)) { scope.launch { pager.scrollToPage(it) } }
+            Strip(posts, pager.currentPage, Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = 1f - part() }) { scope.launch { pager.scrollToPage(it) } }
         }
         if ((bars || !media.isVideo) && pulled == 0f) {
             Row(
-                Modifier.fillMaxWidth().background(Color(0x99000000)).displayCutoutPadding().padding(4.dp),
+                Modifier.fillMaxWidth().graphicsLayer { alpha = 1f - part() }.background(Color(0x99000000)).displayCutoutPadding().padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton({ close() }) {

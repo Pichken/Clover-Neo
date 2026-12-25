@@ -145,6 +145,16 @@ PY
     # Read a bit, it has to continue there after the restart
     for _ in 1 2 3; do adb shell input swipe $((WIDTH / 2)) $((HEIGHT * 3 / 4)) $((WIDTH / 2)) $((HEIGHT / 4)) 200; done
     shot video-thread-read 3
+    # Opening from the thumbnail, the controls, and closing
+    adb shell screenrecord --time-limit 9 --size 540x1170 /sdcard/zoom.mp4 &
+    sleep 1.5
+    tap content-desc '^Video$'
+    sleep 2.5
+    adb shell input tap $((WIDTH / 2)) $((HEIGHT / 3))
+    sleep 1
+    adb shell input keyevent 4
+    wait $!
+    adb pull /sdcard/zoom.mp4 "$OUT/zoom.mp4" > /dev/null
     WATCHED=$THREAD
     tap content-desc '^Galerija$' && sleep 3
     adb shell input tap $((WIDTH / 6)) $((HEIGHT / 5))
@@ -260,14 +270,20 @@ if os.path.exists(sys.argv[1] + '/wide'):
     print('FAIL: stretched frames', stretched) if stretched else print('no stretched frames')
     if stretched:
         open(sys.argv[1] + '/failed', 'w').close()
-for part in range(0, min(len(files), 480), 120):
-    images = [Image.open(f).convert('RGB') for f in files[part:part + 120]]
-    w, h = images[0].size
-    sheet = Image.new('RGB', (w * 20, h * 6))
-    for i, image in enumerate(images):
-        sheet.paste(image, (i % 20 * w, i // 20 * h))
-    data = io.BytesIO()
-    sheet.save(data, 'JPEG', quality=50)
-    print('=== SHOT', f'zz-frames{part // 120}.png', base64.b64encode(data.getvalue()).decode())
+def sheets(files, name):
+    for part in range(0, min(len(files), 480), 120):
+        images = [Image.open(f).convert('RGB') for f in files[part:part + 120]]
+        w, h = images[0].size
+        sheet = Image.new('RGB', (w * 20, h * 6))
+        for i, image in enumerate(images):
+            sheet.paste(image, (i % 20 * w, i // 20 * h))
+        data = io.BytesIO()
+        sheet.save(data, 'JPEG', quality=50)
+        print('=== SHOT', f'zz-{name}{part // 120}.png', base64.b64encode(data.getvalue()).decode())
+
+sheets(files, 'frames')
+os.makedirs(sys.argv[1] + '/zoom', exist_ok=True)
+subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-v', 'error', '-i', sys.argv[1] + '/zoom.mp4', '-fps_mode', 'passthrough', '-vf', 'scale=90:-2', sys.argv[1] + '/zoom/%04d.png'])
+sheets(sorted(glob.glob(sys.argv[1] + '/zoom/*.png')), 'zoom')
 PY
 exit 0

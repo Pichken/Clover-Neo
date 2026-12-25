@@ -2,6 +2,7 @@ package io.github.pichken.detelina
 
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Build
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -15,6 +16,7 @@ import coil3.request.crossfade
 import io.github.pichken.detelina.data.Api
 import io.github.pichken.detelina.data.Store
 import io.github.pichken.detelina.data.scheduleWatcher
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,7 +24,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.io.File
 
 class DetelinaApp : Application(), SingletonImageLoader.Factory {
     val store by lazy { Store(this) }
@@ -35,6 +36,12 @@ class DetelinaApp : Application(), SingletonImageLoader.Factory {
             File(cacheDir, "video"), LeastRecentlyUsedCacheEvictor(300L * 1024 * 1024), StandaloneDatabaseProvider(this)
         )
     }
+
+    /** Mobile data, or a Wi-Fi that is marked as limited. */
+    val metered get() = getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+
+    /** If the files next to the open one may be loaded already. */
+    val mayLoadAhead get() = !store.aheadOnWifi.flow.value || !metered
 
     private val crashFile by lazy { File(filesDir, "crash.txt") }
 

@@ -58,10 +58,10 @@ private fun Layer(model: MainModel, screen: Screen, above: Screen?, look: Look, 
     val leaving = model.leaving === screen
     LaunchedEffect(leaving) {
         if (leaving) {
-            animate(screen.away, 1f, animationSpec = tween(180)) { value, _ -> screen.away = value }
+            animate(screen.away, 1f, animationSpec = tween(if (screen.seeThrough) ZOOM_MS else 180)) { value, _ -> screen.away = value }
             model.pop(screen)
         } else if (screen.away > 0f) {
-            animate(screen.away, 0f, animationSpec = tween(220)) { value, _ -> screen.away = value }
+            animate(screen.away, 0f, animationSpec = tween(if (screen.seeThrough) ZOOM_MS else 220)) { value, _ -> screen.away = value }
         }
     }
 
@@ -96,7 +96,8 @@ private fun Layer(model: MainModel, screen: Screen, above: Screen?, look: Look, 
             }
             .covered(above)
             .graphicsLayer {
-                if (screen.seeThrough) alpha = 1f - screen.away else translationX = screen.away * size.width
+                // The viewer moves by itself
+                if (!screen.seeThrough) translationX = screen.away * size.width
             }
             .background(if (screen.seeThrough) Color.Transparent else MaterialTheme.colorScheme.background)
     ) {

@@ -108,6 +108,18 @@ fun ThreadView(model: MainModel, screen: ThreadScreen, active: Boolean) {
         }
     }
 
+    // The start of the videos on the screen, so that they play at once after a tap
+    LaunchedEffect(screen, active) {
+        if (active) snapshotFlow { screen.list.layoutInfo.visibleItemsInfo.map { it.key } }.collectLatest { visible ->
+            delay(400)
+            if (model.app.metered) return@collectLatest
+            for (post in screen.gallery) {
+                val media = post.media ?: continue
+                if (media.isVideo && post.no in visible) preloadVideo(model.app, media, 512L * 1024)
+            }
+        }
+    }
+
     fun openLink(link: Link) {
         when (link) {
             is Link.Url -> context.openUrl(link.url)
@@ -129,7 +141,7 @@ fun ThreadView(model: MainModel, screen: ThreadScreen, active: Boolean) {
             contentColor = MaterialTheme.colorScheme.onBackground,
             topBar = {
                 TopAppBar(
-                    colors = clearBarColors(),
+                    colors = clearBarColors(), windowInsets = topInsets(),
                     navigationIcon = {
                         IconButton({ model.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Nazad") }
                     },
@@ -326,7 +338,8 @@ private fun PostCard(model: MainModel, screen: ThreadScreen, item: Item, onLink:
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (media != null) {
                 Box(
-                    Modifier.size(THUMBNAIL).clip(RoundedCornerShape(6.dp)).background(colors.surfaceContainerHighest)
+                    Modifier.then(screen.thumbs.track(post.no)).size(THUMBNAIL).clip(RoundedCornerShape(6.dp))
+                        .background(colors.surfaceContainerHighest)
                         .clickable { model.openGallery(screen, post.no) }
                 ) {
                     if (media.spoiler) {

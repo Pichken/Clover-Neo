@@ -74,6 +74,9 @@ abstract class PostsScreen(protected val app: DetelinaApp, scope: CoroutineScope
     /** Filtered posts that the user tapped to see anyway. */
     var revealed by mutableStateOf<Set<Long>>(emptySet())
 
+    /** Where the thumbnails are, the viewer grows out of them. */
+    val thumbs = Thumbs()
+
     /** The posts with files, in the order of the list. */
     abstract val gallery: List<Post>
 
@@ -230,6 +233,10 @@ class GalleryScreen(val source: PostsScreen, startNo: Long?) : Screen() {
     var openNo by mutableStateOf(startNo)
 
     val grid = LazyGridState()
+    val thumbs = Thumbs()
+
+    /** For a file that is opened from the grid what [away] is for a screen: 1 while it is still a thumbnail. */
+    var folded by mutableFloatStateOf(1f)
 
     /** Opened from the grid, so back returns to it. */
     val fromGrid = startNo == null
@@ -312,8 +319,7 @@ class MainModel(application: android.app.Application) : AndroidViewModel(applica
             if (it !== screen) it.close()
             stack.remove(it)
         }
-        // A file opens at once, without an animation
-        screen.away = if (screen.seeThrough) 0f else 1f
+        screen.away = 1f
         stack.add(screen)
     }
 
@@ -321,8 +327,7 @@ class MainModel(application: android.app.Application) : AndroidViewModel(applica
     fun back() {
         // Another press doesn't wait for the animation
         leaving?.let { pop(it) }
-        val top = stack.lastOrNull() ?: return
-        if (top.seeThrough) pop(top) else leaving = top
+        leaving = stack.lastOrNull()
     }
 
     fun pop(screen: Screen) {
