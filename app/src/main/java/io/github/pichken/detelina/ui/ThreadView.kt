@@ -323,26 +323,35 @@ private fun PostCard(model: MainModel, screen: ThreadScreen, item: Item, onLink:
 
         val text = postText(post, onLink)
         val media = post.media
-        if (media != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (media != null) {
                 Box(
-                    Modifier.size(if (text.isEmpty()) 180.dp else 110.dp).clip(RoundedCornerShape(6.dp))
-                        .background(colors.surfaceContainerHighest).clickable { model.openGallery(screen, post.no) }
+                    Modifier.size(THUMBNAIL).clip(RoundedCornerShape(6.dp)).background(colors.surfaceContainerHighest)
+                        .clickable { model.openGallery(screen, post.no) }
                 ) {
                     if (media.spoiler) {
-                        Text("Spojler", Modifier.align(Alignment.Center), color = colors.outline)
+                        Text(
+                            "Spojler", Modifier.align(Alignment.Center), color = colors.outline,
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     } else {
                         AsyncImage(media.thumbUrl, media.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     }
                     if (media.isVideo || media.isGif) TypeLabel(media.ext, Modifier.align(Alignment.TopEnd))
                 }
-                if (text.isNotEmpty() && text.length < 160) Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             }
-        } else if (post.fileDeleted) {
-            Text("Fajl je obrisan", style = MaterialTheme.typography.bodySmall, color = colors.outline)
-        }
-        if (text.isNotEmpty() && (media == null || text.length >= 160)) {
-            Text(text, style = MaterialTheme.typography.bodyMedium)
+            if (text.isNotEmpty()) {
+                Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Text(
+                    when {
+                        media != null -> "${media.name}\n${media.width}×${media.height} · ${formatBytes(media.bytes)}"
+                        post.fileDeleted -> "Fajl je obrisan"
+                        else -> ""
+                    },
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.outline
+                )
+            }
         }
     }
 }

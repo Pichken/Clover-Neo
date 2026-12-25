@@ -312,7 +312,8 @@ class MainModel(application: android.app.Application) : AndroidViewModel(applica
             if (it !== screen) it.close()
             stack.remove(it)
         }
-        screen.away = 1f
+        // A file opens at once, without an animation
+        screen.away = if (screen.seeThrough) 0f else 1f
         stack.add(screen)
     }
 
@@ -320,7 +321,8 @@ class MainModel(application: android.app.Application) : AndroidViewModel(applica
     fun back() {
         // Another press doesn't wait for the animation
         leaving?.let { pop(it) }
-        leaving = stack.lastOrNull()
+        val top = stack.lastOrNull() ?: return
+        if (top.seeThrough) pop(top) else leaving = top
     }
 
     fun pop(screen: Screen) {

@@ -110,15 +110,15 @@ fun CatalogView(model: MainModel, screen: CatalogScreen, active: Boolean) {
             } else {
                 val space = when (look) {
                     CatalogLook.LIST -> 0.dp
-                    CatalogLook.GRID -> 8.dp
+                    CatalogLook.GRID -> 6.dp
                     CatalogLook.WALL -> 2.dp
                 }
                 val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 LazyVerticalStaggeredGrid(
                     when (look) {
-                        CatalogLook.GRID -> StaggeredGridCells.Adaptive(160.dp)
+                        CatalogLook.GRID -> StaggeredGridCells.Adaptive(108.dp)
                         CatalogLook.LIST -> StaggeredGridCells.Adaptive(320.dp)
-                        CatalogLook.WALL -> StaggeredGridCells.Adaptive(110.dp)
+                        CatalogLook.WALL -> StaggeredGridCells.Adaptive(84.dp)
                     },
                     Modifier.fillMaxSize(), screen.grid,
                     contentPadding = PaddingValues(space, space, space, space + bottom),
@@ -308,9 +308,6 @@ private fun Thumbnail(media: Media, modifier: Modifier, actions: Actions) {
 private fun Media.ratio(min: Float, max: Float) =
     if (width > 0 && height > 0) (width.toFloat() / height).coerceIn(min, max) else 1f
 
-private fun stats(post: Post) =
-    (if (post.sticky) "📌 " else "") + "${post.replies} odg. · ${post.images} sl. · ${formatAge(post.time)}"
-
 /** The text of a thread, [lines] in total. */
 @Composable
 private fun ThreadText(post: Post, lines: Int) {
@@ -334,10 +331,10 @@ private fun ThreadText(post: Post, lines: Int) {
 private fun ThreadCard(item: Item, actions: Actions) {
     val post = item.post
     Column(threadModifier(item, 8.dp, actions)) {
-        post.media?.let { Thumbnail(it, Modifier.fillMaxWidth().aspectRatio(it.ratio(0.8f, 1.8f)), actions) }
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(4.dp)) {
-            ThreadText(post, 6)
-            Text(stats(post), maxLines = 1, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        post.media?.let { Thumbnail(it, Modifier.fillMaxWidth().aspectRatio(1f), actions) }
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 7.dp), Arrangement.spacedBy(3.dp)) {
+            ThreadText(post, 5)
+            Text("${post.replies} odg. · ${formatAge(post.time)}", maxLines = 1, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -352,7 +349,7 @@ private fun ThreadRow(item: Item, actions: Actions) {
         post.media?.let {
             // The space around the picture opens the file too, so that a tap is hard to miss
             Box(Modifier.clickable(onClickLabel = "Otvori fajl", onClick = actions.openMedia).padding(12.dp)) {
-                Thumbnail(it, Modifier.size(72.dp).clip(RoundedCornerShape(6.dp)), actions)
+                Thumbnail(it, Modifier.size(THUMBNAIL).clip(RoundedCornerShape(6.dp)), actions)
             }
         }
         Column(
@@ -390,11 +387,14 @@ private fun ThreadTile(item: Item, actions: Actions) {
     }
 }
 
+/** Thumbnails of replies are 125 pixels, larger than this they get blurry. */
+val THUMBNAIL = 68.dp
+
 @Composable
 fun TypeLabel(ext: String, modifier: Modifier) {
     Text(
         ext.drop(1).uppercase(),
-        modifier.padding(6.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xB3000000)).padding(horizontal = 6.dp, vertical = 2.dp),
+        modifier.padding(3.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xB3000000)).padding(horizontal = 4.dp, vertical = 1.dp),
         color = Color.White, style = MaterialTheme.typography.labelSmall
     )
 }

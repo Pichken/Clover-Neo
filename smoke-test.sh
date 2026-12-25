@@ -118,6 +118,11 @@ else
     tap content-desc '^Galerija$' && sleep 3
     adb shell input tap $((WIDTH / 6)) $((HEIGHT / 5))
     shot video 9
+    if python3 "$HERE/ui.py" "$OUT/current.xml" content-desc '^O fajlu$' > /dev/null; then
+        log "FAIL: the controls show when a video starts"
+    else
+        log "a video starts without the controls"
+    fi
     for _ in 1 2 3 4; do
         adb shell input swipe $((WIDTH * 9 / 10)) $((HEIGHT / 2)) $((WIDTH / 10)) $((HEIGHT / 2)) 150
         sleep 1

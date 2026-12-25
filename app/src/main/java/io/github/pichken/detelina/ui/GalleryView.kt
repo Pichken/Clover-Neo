@@ -56,6 +56,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -82,6 +83,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -92,6 +95,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import coil3.size.Precision
 import io.github.pichken.detelina.R
 import io.github.pichken.detelina.core.Media
@@ -100,6 +104,7 @@ import io.github.pichken.detelina.core.ThreadRef
 import io.github.pichken.detelina.data.readable
 import io.github.pichken.detelina.data.saveMedia
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -131,7 +136,7 @@ private fun GalleryGrid(model: MainModel, screen: GalleryScreen) {
         }
         HorizontalDivider()
         LazyVerticalGrid(
-            GridCells.Adaptive(110.dp), Modifier.fillMaxSize(), screen.grid,
+            GridCells.Adaptive(80.dp), Modifier.fillMaxSize(), screen.grid,
             contentPadding = PaddingValues(
                 2.dp, 2.dp, 2.dp, 8.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             ),
@@ -162,15 +167,30 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
     val muted by app.store.muted.flow.collectAsState()
     val pager = rememberPagerState(start) { posts.size }
     // Only the controls of a video hide the bar
-    var bars by remember { mutableStateOf(true) }
+    var bars by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
     val current = posts[pager.currentPage.coerceIn(posts.indices)]
     val media = current.media ?: return
 
     // The list below follows along
-    LaunchedEffect(pager.settledPage) { screen.source.follow(posts[pager.settledPage].no) }
+    LaunchedEffect(pager.settledPage) {
+        bars = false
+        screen.source.follow(posts[pager.settledPage].no)
+        // The start of the next video, so that it plays at once
+        val next = posts.getOrNull(pager.settledPage + 1)?.media
+        if (next?.isVideo == true) {
+            delay(400)
+            preloadVideo(app, next)
+        }
+    }
     if (active) FullScreen()
 
+    val usual = LocalViewConfiguration.current
+    val quickTaps = remember(usual) {
+        object : ViewConfiguration by usual {
+            override val doubleTapTimeoutMillis = 180L
+        }
+    }
     val scope = rememberCoroutineScope()
     fun close() {
         if (screen.fromGrid) screen.openNo = null else model.back()
@@ -207,7 +227,10 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
                 if (item.isVideo) {
                     VideoPage(app, item, active && page == pager.settledPage, muted, if (posts.size > 1) STRIP_HEIGHT else 0.dp, onBars = { bars = it })
                 } else {
-                    ImagePage(item, page == pager.settledPage, onTap = { close() }, onLongPress = { info = true })
+                    // A tap waits for a possible second one, shorter than usual so that going back feels instant
+                    CompositionLocalProvider(LocalViewConfiguration provides quickTaps) {
+                        ImagePage(item, page == pager.settledPage, onTap = { close() }, onLongPress = { info = true })
+                    }
                 }
             }
         }
@@ -379,6 +402,7 @@ private fun ImagePage(media: Media, active: Boolean, onTap: () -> Unit, onLongPr
             ImageRequest.Builder(context).data(media.url)
                 .memoryCacheKey(if (full) "full:${media.url}" else "screen:${media.url}")
                 .placeholderMemoryCacheKey(if (full) "screen:${media.url}" else media.thumbUrl)
+                .crossfade(false)
                 .apply { if (full) size(4096, 4096).precision(Precision.INEXACT) }
                 .build()
         }

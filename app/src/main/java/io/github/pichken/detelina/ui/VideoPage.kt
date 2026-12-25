@@ -40,8 +40,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -52,7 +54,11 @@ import io.github.pichken.detelina.DetelinaApp
 import io.github.pichken.detelina.R
 import io.github.pichken.detelina.core.Media
 import io.github.pichken.detelina.data.USER_AGENT
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 
 /** The software decoders of Android first. Slower, but they play files that the chip refuses. */
 @OptIn(UnstableApi::class)
@@ -61,15 +67,29 @@ private val softwareFirst = MediaCodecSelector { mimeType, secure, tunneling ->
 }
 
 @OptIn(UnstableApi::class)
+private fun videoSource(app: DetelinaApp) = CacheDataSource.Factory()
+    .setCache(app.videoCache)
+    .setUpstreamDataSourceFactory(DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT))
+    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+
+/** Loads the first megabyte into the cache. Stops when it is cancelled, errors don't matter. */
+@OptIn(UnstableApi::class)
+suspend fun preloadVideo(app: DetelinaApp, media: Media) = withContext(Dispatchers.IO) {
+    val part = DataSpec.Builder().setUri(media.url).setLength(1024L * 1024).build()
+    val writer = CacheWriter(videoSource(app).createDataSource(), part, null, null)
+    try {
+        runInterruptible { writer.cache() }
+    } catch (e: IOException) {
+        // The player will tell if there is a real problem
+    }
+}
+
+@OptIn(UnstableApi::class)
 private fun createPlayer(context: Context, app: DetelinaApp, media: Media, software: Boolean): ExoPlayer {
     val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
     if (software) renderers.setMediaCodecSelector(softwareFirst)
-    val source = CacheDataSource.Factory()
-        .setCache(app.videoCache)
-        .setUpstreamDataSourceFactory(DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT))
-        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     return ExoPlayer.Builder(context, renderers)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(source))
+        .setMediaSourceFactory(DefaultMediaSourceFactory(videoSource(app)))
         .build()
         .apply {
             setMediaItem(MediaItem.fromUri(media.url))
@@ -104,8 +124,13 @@ private fun ActiveVideo(app: DetelinaApp, media: Media, muted: Boolean, bottom: 
     var error by remember { mutableStateOf<PlaybackException?>(null) }
 
     val player = remember(media.url, software, attempt) { createPlayer(context, app, media, software) }
+    var started by remember(player) { mutableStateOf(false) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                started = true
+            }
+
             override fun onPlayerError(exception: PlaybackException) {
                 val network = exception.errorCode in 2000..2999
                 // A decoder that gives up is tried again in software, without bothering the user
@@ -139,12 +164,19 @@ private fun ActiveVideo(app: DetelinaApp, media: Media, muted: Boolean, bottom: 
     }
     val bottomPx = with(LocalDensity.current) { bottom.roundToPx() }
 
+    // Until the first frame, so that there is no black flash
+    if (!started && !media.spoiler) {
+        AsyncImage(media.thumbUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+    }
+
     AndroidView(
         factory = { viewContext ->
             (LayoutInflater.from(viewContext).inflate(R.layout.player, null) as PlayerView).apply {
                 gestures.attach(this)
                 // The pictures of the other files are below the controls
                 findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.setPadding(0, 0, 0, bottomPx)
+                // Only a tap shows the controls, not the start of a video
+                controllerAutoShow = false
                 setShowNextButton(false)
                 setShowPreviousButton(false)
                 controllerShowTimeoutMs = 2500
