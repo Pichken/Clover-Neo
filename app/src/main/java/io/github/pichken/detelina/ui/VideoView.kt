@@ -15,6 +15,11 @@ import androidx.media3.ui.PlayerView
 class VideoView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : PlayerView(context, attrs) {
     /** Width divided by height, 0 if it is not known. */
     var expectedRatio = 0f
+        set(value) {
+            field = value
+            // A new player doesn't ask for the shape before its first frame, so it is set here already
+            findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)?.setAspectRatio(value)
+        }
 
     override fun onContentAspectRatioChanged(contentFrame: AspectRatioFrameLayout?, aspectRatio: Float) {
         super.onContentAspectRatioChanged(contentFrame, if (aspectRatio > 0f) aspectRatio else expectedRatio)

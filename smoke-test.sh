@@ -130,14 +130,16 @@ def get(path):
 threads = [t['no'] for page in get('catalog.json') for t in page['threads'] if not t.get('sticky') and t.get('images', 0) > 10]
 for no in threads[:15]:
     files = [p for p in get(f'thread/{no}.json')['posts'] if p.get('tim') and not p.get('filedeleted')][:10]
-    # Wide videos, those look the worst when they are stretched
-    if all(p['ext'] in ('.webm', '.mp4') for p in files) and sum(p['w'] > p['h'] for p in files) >= 6:
-        print(no)
+    # Only wide videos, so that a stretched frame can be recognized
+    if all(p['ext'] in ('.webm', '.mp4') and p['w'] > 1.3 * p['h'] for p in files):
+        print(no, 'wide')
         break
 else:
     print(threads[0])
 PY
 )
+    [[ "$THREAD" == *wide ]] && touch "$OUT/wide"
+    THREAD=${THREAD%% *}
     open_url "https://boards.4chan.org/wsg/thread/$THREAD"
     shot video-thread 6
     # Read a bit, it has to continue there after the restart
@@ -158,11 +160,11 @@ PY
     done
     shot video-after-swipes 8
     # Every frame of the start of the next videos, to see that none is stretched
-    adb shell screenrecord --time-limit 9 --size 540x1170 /sdcard/start.mp4 &
+    adb shell screenrecord --time-limit 12 --size 540x1170 /sdcard/start.mp4 &
     sleep 2
-    for _ in 1 2; do
+    for _ in 1 2 3 4; do
         adb shell input swipe $((WIDTH * 9 / 10)) $((HEIGHT / 2)) $((WIDTH / 10)) $((HEIGHT / 2)) 150
-        sleep 3
+        sleep 1.8
     done
     wait $!
     adb pull /sdcard/start.mp4 "$OUT/start.mp4" > /dev/null
@@ -244,6 +246,18 @@ os.makedirs(frames, exist_ok=True)
 subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-v', 'error', '-i', sys.argv[1] + '/start.mp4', '-fps_mode', 'passthrough', '-vf', 'scale=90:-2', frames + '/%04d.png'])
 files = sorted(glob.glob(frames + '/*.png'))
 print('frames', len(files))
+if os.path.exists(sys.argv[1] + '/wide'):
+    # A wide video never reaches the upper part of the screen
+    stretched = []
+    for number, path in enumerate(files):
+        image = Image.open(path).convert('L')
+        w, h = image.size
+        part = image.crop((0, h // 10, w, h // 4)).getdata()
+        if sum(part) / len(part) > 20:
+            stretched.append(number)
+    print('FAIL: stretched frames', stretched) if stretched else print('no stretched frames')
+    if stretched:
+        open(sys.argv[1] + '/failed', 'w').close()
 for part in range(0, min(len(files), 480), 120):
     images = [Image.open(f).convert('RGB') for f in files[part:part + 120]]
     w, h = images[0].size
