@@ -119,7 +119,25 @@ else
     back; back
 
     # The board for videos
-    THREAD=$(first_thread wsg)
+    THREAD=$(python3 - <<'PY'
+import json, time, urllib.request
+
+def get(path):
+    time.sleep(1)
+    request = urllib.request.Request('https://a.4cdn.org/wsg/' + path, headers={'User-Agent': 'Detelina test'})
+    return json.load(urllib.request.urlopen(request, timeout=20))
+
+threads = [t['no'] for page in get('catalog.json') for t in page['threads'] if not t.get('sticky') and t.get('images', 0) > 10]
+for no in threads[:15]:
+    files = [p for p in get(f'thread/{no}.json')['posts'] if p.get('tim') and not p.get('filedeleted')][:10]
+    # Wide videos, those look the worst when they are stretched
+    if all(p['ext'] in ('.webm', '.mp4') for p in files) and sum(p['w'] > p['h'] for p in files) >= 6:
+        print(no)
+        break
+else:
+    print(threads[0])
+PY
+)
     open_url "https://boards.4chan.org/wsg/thread/$THREAD"
     shot video-thread 6
     # Read a bit, it has to continue there after the restart
