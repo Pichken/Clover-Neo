@@ -5,6 +5,7 @@ import android.content.Context
 import android.view.GestureDetector
 import android.view.LayoutInflater
 import android.view.MotionEvent
+import android.view.TextureView
 import android.view.View
 import android.view.WindowManager
 import androidx.annotation.OptIn
@@ -125,6 +126,14 @@ private fun ActiveVideo(app: DetelinaApp, media: Media, muted: Boolean, bottom: 
 
     val player = remember(media.url, software, attempt) { createPlayer(context, app, media, software) }
     var started by remember(player) { mutableStateOf(false) }
+    // The first frame is reported a bit before it is on the screen, so the picture stays below it for a moment
+    var covered by remember(player) { mutableStateOf(false) }
+    LaunchedEffect(player, started) {
+        if (started) {
+            delay(150)
+            covered = true
+        }
+    }
     var buffering by remember(player) { mutableStateOf(true) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -170,7 +179,7 @@ private fun ActiveVideo(app: DetelinaApp, media: Media, muted: Boolean, bottom: 
     val bottomPx = with(LocalDensity.current) { bottom.roundToPx() }
 
     // Until the first frame, so that there is no black flash
-    if (!started && !media.spoiler) {
+    if (!covered && !media.spoiler) {
         AsyncImage(media.thumbUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
     }
 
@@ -179,6 +188,8 @@ private fun ActiveVideo(app: DetelinaApp, media: Media, muted: Boolean, bottom: 
             (LayoutInflater.from(viewContext).inflate(R.layout.player, null) as VideoView).apply {
                 if (media.width > 0 && media.height > 0) expectedRatio = media.width.toFloat() / media.height
                 gestures.attach(this)
+                // See-through instead of black while there is no frame yet
+                (videoSurfaceView as? TextureView)?.isOpaque = false
                 // The pictures of the other files are below the controls
                 findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.setPadding(0, 0, 0, bottomPx)
                 // Only a tap shows the controls, not the start of a video
