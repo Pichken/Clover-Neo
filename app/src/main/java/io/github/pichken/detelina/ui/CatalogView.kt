@@ -11,6 +11,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -300,7 +303,7 @@ private fun Thumbnail(media: Media, modifier: Modifier, actions: Actions) {
         } else {
             AsyncImage(media.thumbUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
-        if (media.isVideo || media.isGif) TypeLabel(media.ext, Modifier.align(Alignment.TopEnd))
+        MediaMarks(media)
     }
 }
 
@@ -385,6 +388,19 @@ private fun ThreadTile(item: Item, actions: Actions) {
             color = Color.White, style = MaterialTheme.typography.labelSmall
         )
     }
+}
+
+/** On a thumbnail: the type if it moves, and an arrow if it is a video. */
+@Composable
+fun BoxScope.MediaMarks(media: Media) {
+    if (media.isVideo) {
+        Icon(
+            Icons.Default.PlayArrow, "Video",
+            Modifier.align(Alignment.Center).size(30.dp).clip(CircleShape).background(Color(0x99000000)).padding(4.dp),
+            tint = Color.White
+        )
+    }
+    if (media.isVideo || media.isGif) TypeLabel(media.ext, Modifier.align(Alignment.TopEnd))
 }
 
 /** Thumbnails of replies are 125 pixels, larger than this they get blurry. */

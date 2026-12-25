@@ -337,7 +337,7 @@ private fun PostCard(model: MainModel, screen: ThreadScreen, item: Item, onLink:
                     } else {
                         AsyncImage(media.thumbUrl, media.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     }
-                    if (media.isVideo || media.isGif) TypeLabel(media.ext, Modifier.align(Alignment.TopEnd))
+                    MediaMarks(media)
                 }
             }
             if (text.isNotEmpty()) {

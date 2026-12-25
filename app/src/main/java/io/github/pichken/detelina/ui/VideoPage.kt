@@ -2,6 +2,8 @@ package io.github.pichken.detelina.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.SystemClock
+import android.util.Log
 import android.view.GestureDetector
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -42,9 +44,10 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -54,7 +57,6 @@ import coil3.compose.AsyncImage
 import io.github.pichken.detelina.DetelinaApp
 import io.github.pichken.detelina.R
 import io.github.pichken.detelina.core.Media
-import io.github.pichken.detelina.data.USER_AGENT
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -70,7 +72,7 @@ private val softwareFirst = MediaCodecSelector { mimeType, secure, tunneling ->
 @OptIn(UnstableApi::class)
 private fun videoSource(app: DetelinaApp) = CacheDataSource.Factory()
     .setCache(app.videoCache)
-    .setUpstreamDataSourceFactory(DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT))
+    .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(app.api.videoClient))
     .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
 /** Loads the first megabyte into the cache. Stops when it is cancelled, errors don't matter. */
@@ -91,6 +93,8 @@ private fun createPlayer(context: Context, app: DetelinaApp, media: Media, softw
     if (software) renderers.setMediaCodecSelector(softwareFirst)
     return ExoPlayer.Builder(context, renderers)
         .setMediaSourceFactory(DefaultMediaSourceFactory(videoSource(app)))
+        // Starts with a tenth of a second loaded, normally it waits for much more
+        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 30_000, 100, 1000).build())
         .build()
         .apply {
             setMediaItem(MediaItem.fromUri(media.url))
@@ -100,14 +104,18 @@ private fun createPlayer(context: Context, app: DetelinaApp, media: Media, softw
 }
 
 /**
- * Only the visible page has a player. Phones have few video decoders, and videos fail with "not
- * supported" if the pages next to it use them all.
+ * With [ready] the page has a player that is prepared, with [playing] it also plays. That is at most
+ * for the page on the screen and the next one: phones have few video decoders, and videos fail with
+ * "not supported" if all pages use one.
  */
 @Composable
-fun VideoPage(app: DetelinaApp, media: Media, active: Boolean, muted: Boolean, bottom: Dp, onBars: (Boolean) -> Unit) {
+fun VideoPage(
+    app: DetelinaApp, media: Media, ready: Boolean, playing: Boolean, muted: Boolean, bottom: Dp,
+    onBars: (Boolean) -> Unit,
+) {
     Box(Modifier.fillMaxSize(), Alignment.Center) {
-        if (active) {
-            ActiveVideo(app, media, muted, bottom, onBars)
+        if (ready) {
+            ActiveVideo(app, media, playing, muted, bottom, onBars)
         } else if (!media.spoiler) {
             AsyncImage(media.thumbUrl, media.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
@@ -116,10 +124,12 @@ fun VideoPage(app: DetelinaApp, media: Media, active: Boolean, muted: Boolean, b
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun ActiveVideo(app: DetelinaApp, media: Media, muted: Boolean, bottom: Dp, onBars: (Boolean) -> Unit) {
+private fun ActiveVideo(
+    app: DetelinaApp, media: Media, playing: Boolean, muted: Boolean, bottom: Dp, onBars: (Boolean) -> Unit,
+) {
     val context = LocalContext.current
     val foreground by app.foreground.collectAsState()
-    val currentOnBars by rememberUpdatedState(onBars)
+    val currentOnBars by rememberUpdatedState { visible: Boolean -> if (playing) onBars(visible) }
     var software by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<PlaybackException?>(null) }
@@ -157,9 +167,13 @@ private fun ActiveVideo(app: DetelinaApp, media: Media, muted: Boolean, bottom: 
             player.release()
         }
     }
-    LaunchedEffect(player, foreground) { player.playWhenReady = foreground }
+    LaunchedEffect(player, foreground, playing) { player.playWhenReady = foreground && playing }
+    val shownAt = remember(player, playing) { SystemClock.elapsedRealtime() }
+    LaunchedEffect(shownAt, started && !buffering) {
+        if (playing && started && !buffering) Log.i("Detelina", "Video plays after ${SystemClock.elapsedRealtime() - shownAt} ms")
+    }
     LaunchedEffect(player, muted) { player.volume = if (muted) 0f else 1f }
-    KeepScreenOn()
+    if (playing) KeepScreenOn()
 
     // What a gesture did, shown for a moment
     var hint by remember { mutableStateOf<String?>(null) }
@@ -203,11 +217,14 @@ private fun ActiveVideo(app: DetelinaApp, media: Media, muted: Boolean, bottom: 
             }
         },
         modifier = Modifier.fillMaxSize(),
-        update = { it.player = player },
+        update = {
+            it.player = player
+            if (!playing) it.hideController()
+        },
         onRelease = { it.player = null },
     )
 
-    if ((buffering || !started) && error == null) {
+    if (playing && (buffering || !started) && error == null) {
         Box(Modifier.fillMaxSize().padding(bottom = bottom), Alignment.BottomCenter) { LoadingLine(null, Modifier) }
     }
 

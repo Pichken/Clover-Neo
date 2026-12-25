@@ -48,6 +48,9 @@ class Api(context: Context) {
         .addInterceptor(progress)
         .build()
 
+    /** Shares the open connections with [client]. Videos have a cache of their own. */
+    val videoClient: OkHttpClient by lazy { client.newBuilder().cache(null).build() }
+
     private val lock = Mutex()
     private var lastRequest = 0L
 

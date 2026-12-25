@@ -160,7 +160,7 @@ private fun GalleryGrid(model: MainModel, screen: GalleryScreen) {
                     } else {
                         AsyncImage(media.thumbUrl, media.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     }
-                    if (media.isVideo || media.isGif) TypeLabel(media.ext, Modifier.align(Alignment.TopEnd))
+                    MediaMarks(media)
                 }
             }
         }
@@ -179,16 +179,23 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
     val current = posts[pager.currentPage.coerceIn(posts.indices)]
     val media = current.media ?: return
 
+    // The next page is the one in the direction of the last swipe
+    var last by remember { mutableIntStateOf(start) }
+    var forward by remember { mutableStateOf(true) }
+    LaunchedEffect(pager.currentPage) {
+        if (pager.currentPage != last) forward = pager.currentPage > last
+        last = pager.currentPage
+        bars = false
+    }
+
     // The list below follows along
     LaunchedEffect(pager.settledPage) {
-        bars = false
         screen.source.follow(posts[pager.settledPage].no)
-        // The start of the next video, so that it plays at once
+        // The files next to this one are loaded by their own pages already
         delay(300)
-        // The image next to this one is loaded by its own page already
-        for (distance in listOf(1, 2, 3, -1)) {
+        for (distance in if (forward) listOf(2, 3, -1) else listOf(-2, -3, 1)) {
             val file = posts.getOrNull(pager.settledPage + distance)?.media ?: continue
-            if (file.isVideo) preloadVideo(app, file) else if (distance > 1) preloadImage(context, file)
+            if (file.isVideo) preloadVideo(app, file) else if (abs(distance) > 1) preloadImage(context, file)
         }
     }
     if (active) FullScreen()
@@ -233,7 +240,15 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
             val item = posts[page].media
             if (item != null) {
                 if (item.isVideo) {
-                    VideoPage(app, item, active && page == pager.settledPage, muted, if (posts.size > 1) STRIP_HEIGHT else 0.dp, onBars = { bars = it })
+                    val settled = pager.settledPage
+                    val next = if (forward) settled + 1 else settled - 1
+                    VideoPage(
+                        app, item,
+                        // While swiping fast there is no player for every page that passes by
+                        ready = active && (page == pager.currentPage || page == settled || page == next && pager.currentPage == settled),
+                        playing = active && page == pager.currentPage,
+                        muted, if (posts.size > 1) STRIP_HEIGHT else 0.dp, onBars = { bars = it },
+                    )
                 } else {
                     // A tap waits for a possible second one, shorter than usual so that going back feels instant
                     CompositionLocalProvider(LocalViewConfiguration provides quickTaps) {

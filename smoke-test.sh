@@ -223,6 +223,8 @@ grep -q '^FAIL' "$STEPS" && touch "$OUT/failed"
 
 echo "=== CRASH LOG"
 head -c 20000 "$OUT/crash.txt"
+echo "=== VIDEO TIMES"
+grep -oE "Video plays after [0-9]+ ms" "$OUT/logcat.txt"
 echo "=== WARNINGS"
 grep -E 'ExoPlayer|MediaCodec|AndroidRuntime|coil|OkHttp' "$OUT/logcat.txt" | grep -E ' [WE] ' | tail -40
 python3 -m pip install -q --break-system-packages pillow imageio-ffmpeg
