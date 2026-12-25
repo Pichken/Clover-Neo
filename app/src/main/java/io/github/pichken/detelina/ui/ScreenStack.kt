@@ -57,11 +57,14 @@ private fun Layer(model: MainModel, screen: Screen, above: Screen?, look: Look, 
     val scope = rememberCoroutineScope()
     val leaving = model.leaving === screen
     LaunchedEffect(leaving) {
+        val zooms = screen.seeThrough
         if (leaving) {
-            animate(screen.away, 1f, animationSpec = tween(if (screen.seeThrough) ZOOM_MS else 180)) { value, _ -> screen.away = value }
+            if (zooms) animateZoom(screen.away, 1f) { screen.away = it }
+            else animate(screen.away, 1f, animationSpec = tween(180)) { value, _ -> screen.away = value }
             model.pop(screen)
         } else if (screen.away > 0f) {
-            animate(screen.away, 0f, animationSpec = tween(if (screen.seeThrough) ZOOM_MS else 220)) { value, _ -> screen.away = value }
+            if (zooms) animateZoom(screen.away, 0f) { screen.away = it }
+            else animate(screen.away, 0f, animationSpec = tween(220)) { value, _ -> screen.away = value }
         }
     }
 

@@ -1,9 +1,12 @@
 package io.github.pichken.detelina.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -20,9 +23,28 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
+import kotlinx.coroutines.currentCoroutineContext
 
 /** How long a file takes to grow out of its thumbnail, or to go back into it. */
-const val ZOOM_MS = 170
+private const val ZOOM_MS = 170
+
+/**
+ * Opening a file makes a few slow frames. A normal animation skips what they took, and then nothing
+ * of it is left to see. This one goes on from where it was.
+ */
+suspend fun animateZoom(from: Float, to: Float, onValue: (Float) -> Unit) {
+    // Turned off in the settings of the phone
+    if (currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f) return onValue(to)
+    var last = withFrameNanos { it }
+    var time = 0f
+    while (time < ZOOM_MS) {
+        withFrameNanos { now ->
+            time += ((now - last) / 1_000_000f).coerceAtMost(17f)
+            last = now
+            onValue(lerp(from, to, FastOutSlowInEasing.transform((time / ZOOM_MS).coerceAtMost(1f))))
+        }
+    }
+}
 
 /** The thumbnails that are in the list right now, by the number of the post. */
 class Thumbs {

@@ -146,6 +146,7 @@ PY
     for _ in 1 2 3; do adb shell input swipe $((WIDTH / 2)) $((HEIGHT * 3 / 4)) $((WIDTH / 2)) $((HEIGHT / 4)) 200; done
     shot video-thread-read 3
     # Opening from the thumbnail, the controls, and closing
+    adb shell settings put global animator_duration_scale 1
     adb shell screenrecord --time-limit 9 --size 540x1170 /sdcard/zoom.mp4 &
     sleep 1.5
     tap content-desc '^Video$'

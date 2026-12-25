@@ -7,7 +7,6 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -222,7 +221,7 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
         } else if (!folding) {
             folding = true
             scope.launch {
-                animate(screen.folded, 1f, animationSpec = tween(ZOOM_MS)) { value, _ -> screen.folded = value }
+                animateZoom(screen.folded, 1f) { screen.folded = it }
                 screen.openNo = null
             }
         }
@@ -230,7 +229,7 @@ private fun Viewer(model: MainModel, screen: GalleryScreen, active: Boolean, pos
     if (screen.fromGrid) {
         BackHandler(enabled = active) { close() }
         LaunchedEffect(Unit) {
-            animate(screen.folded, 0f, animationSpec = tween(ZOOM_MS)) { value, _ -> if (!folding) screen.folded = value }
+            animateZoom(screen.folded, 0f) { if (!folding) screen.folded = it }
         }
     }
     /** From 0 in place to 1 as small as the thumbnail. */
