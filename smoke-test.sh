@@ -139,6 +139,15 @@ else
         sleep 1
     done
     shot video-after-swipes 8
+    # Every frame of the start of the next videos, to see that none is stretched
+    adb shell screenrecord --time-limit 9 --size 540x1170 /sdcard/start.mp4 &
+    sleep 2
+    for _ in 1 2; do
+        adb shell input swipe $((WIDTH * 9 / 10)) $((HEIGHT / 2)) $((WIDTH / 10)) $((HEIGHT / 2)) 150
+        sleep 3
+    done
+    wait $!
+    adb pull /sdcard/start.mp4 "$OUT/start.mp4" > /dev/null
     # Double tap on the right, hold, then a tap for the controls
     adb shell "input tap $((WIDTH * 3 / 4)) $((HEIGHT / 2)); input tap $((WIDTH * 3 / 4)) $((HEIGHT / 2))"
     shot video-double-tap 0
@@ -196,7 +205,7 @@ echo "=== CRASH LOG"
 head -c 20000 "$OUT/crash.txt"
 echo "=== WARNINGS"
 grep -E 'ExoPlayer|MediaCodec|AndroidRuntime|coil|OkHttp' "$OUT/logcat.txt" | grep -E ' [WE] ' | tail -40
-python3 -m pip install -q --break-system-packages pillow
+python3 -m pip install -q --break-system-packages pillow imageio-ffmpeg
 python3 - "$OUT" <<'PY'
 import base64, glob, io, sys
 from PIL import Image
@@ -210,5 +219,21 @@ for path in sorted(glob.glob(sys.argv[1] + '/*.png')):
     data = io.BytesIO()
     image.save(data, 'JPEG', quality=60)
     print('=== SHOT', path.split('/')[-1], base64.b64encode(data.getvalue()).decode())
+
+import imageio_ffmpeg, os, subprocess
+frames = sys.argv[1] + '/frames'
+os.makedirs(frames, exist_ok=True)
+subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-v', 'error', '-i', sys.argv[1] + '/start.mp4', '-fps_mode', 'passthrough', '-vf', 'scale=90:-2', frames + '/%04d.png'])
+files = sorted(glob.glob(frames + '/*.png'))
+print('frames', len(files))
+for part in range(0, min(len(files), 480), 120):
+    images = [Image.open(f).convert('RGB') for f in files[part:part + 120]]
+    w, h = images[0].size
+    sheet = Image.new('RGB', (w * 20, h * 6))
+    for i, image in enumerate(images):
+        sheet.paste(image, (i % 20 * w, i // 20 * h))
+    data = io.BytesIO()
+    sheet.save(data, 'JPEG', quality=50)
+    print('=== SHOT', f'zz-frames{part // 120}.png', base64.b64encode(data.getvalue()).decode())
 PY
 exit 0

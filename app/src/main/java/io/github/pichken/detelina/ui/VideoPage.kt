@@ -176,7 +176,8 @@ private fun ActiveVideo(app: DetelinaApp, media: Media, muted: Boolean, bottom: 
 
     AndroidView(
         factory = { viewContext ->
-            (LayoutInflater.from(viewContext).inflate(R.layout.player, null) as PlayerView).apply {
+            (LayoutInflater.from(viewContext).inflate(R.layout.player, null) as VideoView).apply {
+                if (media.width > 0 && media.height > 0) expectedRatio = media.width.toFloat() / media.height
                 gestures.attach(this)
                 // The pictures of the other files are below the controls
                 findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.setPadding(0, 0, 0, bottomPx)
